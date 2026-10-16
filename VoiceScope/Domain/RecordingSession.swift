@@ -1,0 +1,72 @@
+import Foundation
+import SwiftData
+import VoiceScopeCore
+
+@Model
+final class RecordingSession {
+    @Attribute(.unique) var id: UUID
+    var createdAt: Date
+    var title: String
+    var kindRaw: String
+    var duration: Double
+    var mediaPath: String
+    var archivePath: String
+    var goalData: Data
+    var metricsData: Data?
+    var transcriptData: Data?
+    var reportData: Data?
+    var exercise: String
+    var recordingCondition: String
+    var notes: String
+    var comfortRating: Int
+    var recordingState: String
+    var analysisState: String
+    var transcriptionState: String
+    var coachingState: String
+    var recoverableError: String?
+    var transcriptionError: String?
+    var coachingError: String?
+    var promptText: String?
+    var focusName: String?
+    var goalsAtCaptureData: Data?
+
+    init(id: UUID, title: String, kind: RecordingKind, goal: PracticeGoal, exercise: String, promptText: String? = nil, focusName: String? = nil, goalsAtCapture: [String] = [], mediaPath: String, archivePath: String) throws {
+        self.id = id; createdAt = Date(); self.title = title; kindRaw = kind.rawValue
+        duration = 0; self.mediaPath = mediaPath; self.archivePath = archivePath
+        goalData = try JSONEncoder().encode(goal)
+        self.exercise = exercise; recordingCondition = "Not recorded"
+        self.promptText = promptText; self.focusName = focusName
+        goalsAtCaptureData = try JSONEncoder().encode(goalsAtCapture)
+        notes = ""; comfortRating = 0
+        recordingState = ProcessingState.running.rawValue
+        analysisState = ProcessingState.pending.rawValue
+        transcriptionState = ProcessingState.pending.rawValue
+        coachingState = ProcessingState.pending.rawValue
+    }
+    var kind: RecordingKind { RecordingKind(rawValue: kindRaw) ?? .audio }
+    var goal: PracticeGoal { (try? JSONDecoder().decode(PracticeGoal.self, from: goalData)) ?? PracticeGoal() }
+    var metrics: SessionMetrics? { metricsData.flatMap { try? JSONDecoder().decode(SessionMetrics.self, from: $0) } }
+    var transcript: [TranscriptSegment] { transcriptData.flatMap { try? JSONDecoder().decode([TranscriptSegment].self, from: $0) } ?? [] }
+    var report: CoachingReport? { reportData.flatMap { try? JSONDecoder().decode(CoachingReport.self, from: $0) } }
+    var goalsAtCapture: [String] { goalsAtCaptureData.flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? [] }
+}
+
+struct RecordingDraft: Sendable {
+    let id: UUID
+    let kind: RecordingKind
+    let temporaryURL: URL
+    let goal: PracticeGoal
+    let exercise: String
+}
+
+struct CaptureResult: Sendable {
+    let draft: RecordingDraft
+    let duration: Double
+    let archive: PitchArchive
+    let warning: String?
+    let recordingCondition: String
+    init(draft: RecordingDraft, duration: Double, archive: PitchArchive, warning: String?, recordingCondition: String = "Not recorded") {
+        self.draft = draft; self.duration = duration; self.archive = archive
+        self.warning = warning; self.recordingCondition = recordingCondition
+    }
+}

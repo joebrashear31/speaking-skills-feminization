@@ -8,14 +8,19 @@ personal target bands, and duration-weighted in-target percentage. Shipping depl
 - One AVFoundation capture coordinator for microphone and front camera, with AAC audio
   or synchronized audio/video recording through AVAssetWriter.
 - Live YIN pitch detector plus waveform/dBFS and pitch overlays inside the camera preview,
-  with a clear face area, hideable metrics, target band, and personal consistency goal.
-  Record/stop is pinned on screen.
+  with a clear face area, hideable metrics, target band, personal consistency goal, and
+  rolling time/Hz axes. Record/stop is pinned on screen.
+- Practice is a minimal entry screen with one **Open mic & camera** button; capture then fills
+  the screen. A passive microphone-level gate replaces any separate mic-check step: recording
+  stays disabled when the mic is disconnected or its input is outside the supported dBFS range.
 - SwiftData library, versioned pitch sidecars, relative paths, recovery states, notes,
   comfort rating, original-media sharing, and JSON/CSV analysis export.
 - Clean media with sidecar-reconstructed playback overlays, graph cursor, exact seeking,
   transcript seeking, and 0.5–1.5× playback speed.
-- Offline surprise prompts, selectable practice focus, five-minute default challenges,
-  session intent snapshots, and accepted coaching goals carried into future sessions.
+- On-device AI practice topics when Apple Intelligence is available, an honestly labeled
+  offline fallback otherwise, and a persistent 1–120 minute recording length with a five-minute
+  default. The recording stops at the selected time and opens review automatically.
+  The tappable topic card remains directly on the full-screen camera preview.
 - Progress charts, exercise/mode filters, and two-session comparisons.
 - On-device SpeechAnalyzer/SpeechTranscriber and Foundation Models provider source,
   guarded for SDK/runtime availability; deterministic coaching and unavailable states
@@ -35,9 +40,10 @@ without inferring gender or assigning a gender/quality score.
    `com.joebrashear.voicescope` bundle identifier unless you deliberately intend to create a different app identity.
 4. Connect an iPhone running iOS 27+, trust the Mac, and enable Developer Mode if prompted.
 5. Select that iPhone as the destination and press Run (`⌘R`).
-6. Open Practice, choose Face camera or Audio, tap Open camera & microphone / Open microphone,
-   and grant access. Edit the pitch band and consistency percentage through the target control.
-7. Tap Start recording, speak comfortably, then Stop & save. Replay from Recordings.
+6. Open Practice, tap **Open mic & camera**, and grant access when prompted. Capture opens
+   full-screen; tap the topic card to read it, generate another, or change the duration.
+7. Speak until the microphone indicator says ready, tap Start recording, then Stop & review.
+   The saved session opens directly in its reflection/review screen.
 
 Front-camera preference is 720p/30 fps subject to device support. Preview is mirrored;
 saved video is intentionally unmirrored and portrait. Video stops when the app leaves
@@ -73,9 +79,10 @@ The package's lower platform floor enables portable testing; the shipping app ta
 
 ## Verification and limitations
 
-- Core Release tests: **12 passed**, including the requested 80/120/180/220/300/440 Hz
+- Core Release tests: **16 passed**, including the requested 80/120/180/220/300/440 Hz
   fixtures at 44.1/48 kHz, harmonic-rich octave cases, sweeps, noise/silence, low-confidence
-  rejection, weighted statistics, goal validation, sidecar round trips, and fallback coaching.
+  rejection, weighted statistics, goal validation, sidecar round trips, adaptive graph axes,
+  microphone-level limits, and fallback coaching.
 - Native integration tests: **10 passed** on iPhone 16 Pro simulator, iOS 18.4, covering
   storage/export/deletion, orphan/corruption recovery, interrupted/finalized metadata recovery,
   transcription-unavailable behavior, float/integer PCM conversion, streaming pitch-to-silence,

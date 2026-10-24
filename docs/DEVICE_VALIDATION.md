@@ -12,16 +12,24 @@ Use a Release build for performance measurements.
 ## First run
 
 1. Install with the VoiceScope scheme using Xcode 27 and the iOS 27 SDK.
-2. Confirm that no permission dialog appears on launch.
-3. Choose Face camera and tap Open camera & microphone.
-4. Grant microphone and camera access. Confirm a mirrored front-camera preview.
-5. Set a comfortable lower/upper target and personal consistency percentage.
+2. Confirm Practice initially contains one Open mic & camera entry button and no minimized preview.
+3. Tap the button, grant microphone and camera access, and confirm a mirrored full-screen preview.
+4. Confirm the collapsed topic card is readable over the preview. Expand it, generate a new topic,
+   and set 5, 30, and 120-minute targets. Confirm the chosen target persists after relaunch.
+5. Set a comfortable lower/upper target and personal consistency percentage in Settings.
 6. Speak, pause, and speak again. Confirm a current pitch only while accepted voiced
-   data exists, graph gaps in silence, and a microphone level labeled dBFS.
-7. Record 30 seconds. The stop button must stay reachable without scrolling.
-8. Stop, open Recordings, replay, seek, relaunch, and replay again.
-9. Confirm the recorded video is portrait and unmirrored. Preview is intentionally mirrored.
-10. Confirm the original shared video has no burned-in graph. The app reconstructs the graph from the pitch sidecar.
+   data exists, graph gaps in silence, a rolling time/Hz axis, and a microphone level labeled dBFS.
+7. Confirm Start remains disabled for a disconnected mic, fewer than five stable usable frames,
+   input below -50 dBFS, or input above -1 dBFS. Confirm the message distinguishes disconnected,
+   too quiet, and too loud. These are digital input limits, not calibrated sound-pressure levels.
+8. Select a one-minute duration in the pre-recording review, then record. Collapse and reopen the topic while recording; the stop button must remain reachable. Confirm recording stops near one minute and opens review automatically.
+9. Tap Stop & review. Confirm the saved session opens directly in reflection/review; replay,
+   seek, relaunch, and replay again.
+10. Confirm the recorded video is portrait and unmirrored. Preview is intentionally mirrored.
+11. Confirm the original shared video has no burned-in graph. The app reconstructs the graph from the pitch sidecar.
+
+On a supported Apple Intelligence device, the topic source should read “Apple Intelligence · on device.”
+When the model is unavailable, it must read “Built-in offline topic” and still produce a usable prompt.
 
 ## Measurement protocol
 

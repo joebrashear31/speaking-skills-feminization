@@ -73,9 +73,35 @@ public struct CoachingReport: Codable, Equatable, Sendable {
     public var observations: [String]
     public var suggestions: [String]
     public var limitations: [String]
-    public init(provider: String, summary: String, observations: [String], suggestions: [String], limitations: [String]) {
+    public var communicationMetrics: CommunicationMetrics?
+    public var strengths: [CommunicationFeedbackItem]?
+    public var improvements: [CommunicationFeedbackItem]?
+    public init(provider: String, summary: String, observations: [String], suggestions: [String], limitations: [String], communicationMetrics: CommunicationMetrics? = nil, strengths: [CommunicationFeedbackItem]? = nil, improvements: [CommunicationFeedbackItem]? = nil) {
         self.provider = provider; self.summary = summary; self.observations = observations
         self.suggestions = suggestions; self.limitations = limitations
+        self.communicationMetrics = communicationMetrics; self.strengths = strengths; self.improvements = improvements
+    }
+}
+
+public struct CommunicationMetrics: Codable, Equatable, Sendable {
+    public var wordCount: Int
+    public var wordsPerMinute: Double?
+    public var fillerCount: Int
+    public var repeatedWordCount: Int
+    public var longSegmentCount: Int
+    public init(wordCount: Int, wordsPerMinute: Double?, fillerCount: Int, repeatedWordCount: Int, longSegmentCount: Int) {
+        self.wordCount = wordCount; self.wordsPerMinute = wordsPerMinute; self.fillerCount = fillerCount
+        self.repeatedWordCount = repeatedWordCount; self.longSegmentCount = longSegmentCount
+    }
+}
+
+public struct CommunicationFeedbackItem: Codable, Equatable, Sendable {
+    public var title: String
+    public var detail: String
+    public var action: String?
+    public var start: Double?
+    public init(title: String, detail: String, action: String? = nil, start: Double? = nil) {
+        self.title = title; self.detail = detail; self.action = action; self.start = start
     }
 }
 

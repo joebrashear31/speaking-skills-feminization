@@ -29,14 +29,17 @@ final class RecordingSession {
     var promptText: String?
     var focusName: String?
     var goalsAtCaptureData: Data?
+    var priorReflectionNotes: String?
+    var priorReflectionTitle: String?
 
-    init(id: UUID, title: String, kind: RecordingKind, goal: PracticeGoal, exercise: String, promptText: String? = nil, focusName: String? = nil, goalsAtCapture: [String] = [], mediaPath: String, archivePath: String) throws {
+    init(id: UUID, title: String, kind: RecordingKind, goal: PracticeGoal, exercise: String, promptText: String? = nil, focusName: String? = nil, goalsAtCapture: [String] = [], priorReflectionNotes: String? = nil, priorReflectionTitle: String? = nil, mediaPath: String, archivePath: String) throws {
         self.id = id; createdAt = Date(); self.title = title; kindRaw = kind.rawValue
         duration = 0; self.mediaPath = mediaPath; self.archivePath = archivePath
         goalData = try JSONEncoder().encode(goal)
         self.exercise = exercise; recordingCondition = "Not recorded"
         self.promptText = promptText; self.focusName = focusName
         goalsAtCaptureData = try JSONEncoder().encode(goalsAtCapture)
+        self.priorReflectionNotes = priorReflectionNotes; self.priorReflectionTitle = priorReflectionTitle
         notes = ""; comfortRating = 0
         recordingState = ProcessingState.running.rawValue
         analysisState = ProcessingState.pending.rawValue

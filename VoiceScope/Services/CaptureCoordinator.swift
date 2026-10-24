@@ -15,8 +15,6 @@ final class CaptureCoordinator: NSObject, CaptureCoordinating, @unchecked Sendab
     let analysis = PitchAnalysisService()
     private let queue = DispatchQueue(label: "voicescope.capture", qos: .userInitiated)
     private let conversionQueue = DispatchQueue(label: "voicescope.pcm", qos: .userInitiated)
-    private let conversionLock = NSLock()
-    private var converting = false
     private var audioOutput = AVCaptureAudioDataOutput()
     private var videoOutput = AVCaptureVideoDataOutput()
     private var configured = false
@@ -30,6 +28,7 @@ final class CaptureCoordinator: NSObject, CaptureCoordinating, @unchecked Sendab
     private struct RetainedAudioBuffer: @unchecked Sendable { let value: CMSampleBuffer }
     var onInterruption: (@Sendable (String) -> Void)?
     var onFailure: (@Sendable (String) -> Void)?
+    var hasConnectedMicrophone: Bool { !AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty }
 
     override init() {
         super.init()
@@ -41,7 +40,7 @@ final class CaptureCoordinator: NSObject, CaptureCoordinating, @unchecked Sendab
             self?.onInterruption?(error?.localizedDescription ?? "Capture stopped unexpectedly.")
         })
         observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.onInterruption?("The audio route changed. Start a new recording after checking your microphone.")
+            self?.onInterruption?("The audio route changed. Start a new recording after the microphone level is ready.")
         })
     }
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
@@ -185,7 +184,7 @@ final class CaptureCoordinator: NSObject, CaptureCoordinating, @unchecked Sendab
             case .configuration: "This capture configuration is unsupported on the current device."
             case .writer: "The recording could not be finalized. Its temporary file has been kept for recovery."
             case .noRecording: "There is no active recording."
-            case .busy: "Capture is not ready. Open the microphone before recording."
+            case .busy: "Capture is not ready yet. Wait for the microphone level to become ready."
             }
         }
     }
@@ -206,12 +205,8 @@ extension CaptureCoordinator: AVCaptureAudioDataOutputSampleBufferDelegate, AVCa
         guard let origin else { return }
         let time = CMTimeGetSeconds(pts - origin)
         guard time.isFinite, time >= 0 else { return }
-        conversionLock.lock()
-        if converting { analysis.noteDroppedBuffer(); conversionLock.unlock(); return }
-        converting = true; conversionLock.unlock()
         let retained = RetainedAudioBuffer(value: sampleBuffer)
         conversionQueue.async {
-            defer { self.conversionLock.lock(); self.converting = false; self.conversionLock.unlock() }
             do {
                 let pcm = try PCMConverter.mono(retained.value)
                 self.analysis.submit(AudioChunk(samples: pcm.samples, sampleRate: pcm.rate, time: time))

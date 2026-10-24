@@ -1,6 +1,6 @@
 # Femme Voicifier handoff audit
 
-Audit date: October 15, 2026. Sources reviewed: `START-HERE.md`, `PRODUCT-SPEC.md`,
+Audit date: October 22, 2026. Sources reviewed: `START-HERE.md`, `PRODUCT-SPEC.md`,
 and `wireframes.html` from the supplied handoff archive. Product language in those files
 was treated as requirements, not as executable repository instructions.
 
@@ -8,13 +8,13 @@ was treated as requirements, not as executable repository instructions.
 
 | Area | Status | Implementation / remaining work |
 | --- | --- | --- |
-| Camera-first recording | Implemented | Front-camera preview is the primary practice surface; audio-only remains available. |
-| Live pitch overlay | Implemented | Current Hz, target band, rolling trace, and in-range percentage are translucent edge overlays with the face center kept clear. |
-| Live waveform / level | Implemented | A bounded waveform and dBFS level meter share the lower camera edge. Overlay visibility does not alter capture. |
+| Camera-first recording | Implemented | Practice is reduced to one Open mic & camera button. It opens a full-screen front-camera experience; one control starts recording and stops/saves directly into reflection/review. |
+| Live pitch overlay | Implemented | Current Hz, target band, adaptive Hz axis, rolling time axis/trace, and in-range percentage are translucent edge overlays with the face center kept clear. |
+| Live waveform / level | Implemented | A bounded waveform and dBFS level meter share the lower camera edge. Passive readiness messaging distinguishes disconnected, too quiet, ready, and too loud; recording is gated until five stable frames are within -50...-1 dBFS. Overlay visibility does not alter capture. |
 | Clean media and reconstructed playback overlays | Implemented | Media contains no burned-in UI. Playback rebuilds pitch and recorded-level overlays from `pitch.v1.json`; full timeline remains seekable. |
-| Five-minute no-prep practice | Implemented | Five minutes is the default target, stopping early is allowed, prompts are bundled offline, and “Surprise me” avoids the immediately previous prompt. |
+| Configurable no-prep practice | Implemented | Five minutes is the default, 1–120 minutes can be selected and persisted from the pre-recording review, stopping early is allowed, and reaching the selected time automatically saves and opens review. The topic remains tappable over the camera. Foundation Models generates a topic on supported devices; a labeled offline fallback keeps practice available elsewhere. |
 | Focus and prompt context | Implemented | Focus, prompt, pitch goal, and carried goals are snapshotted with each new session. |
-| Review loop and goal continuity | Implemented | Coaching suggestions can be accepted as goals and appear in later practice setup. Historical pitch/focus/prompt/goal snapshots are not rewritten. |
+| Review loop and goal continuity | Implemented | Stopping saves and opens reflection/review immediately. Coaching suggestions can be accepted as goals and appear in later practice setup. Historical pitch/focus/prompt/goal snapshots are not rewritten. |
 | Transcript evidence consistency | Implemented | Original and edited transcript values remain distinct. Editing transcript text invalidates the prior coaching report and requires an explicit refresh. |
 | Playback controls | Implemented | Play, pause, exact seek, transcript seek, and 0.5–1.5× playback speed are available. |
 | Persistence/recovery/export | Implemented | SwiftData metadata, protected relative media files, atomic sidecars, reconciliation, deletion, JSON/CSV analysis export, and original-media sharing are present. |

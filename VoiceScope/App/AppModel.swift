@@ -2,6 +2,37 @@ import SwiftUI
 import SwiftData
 import VoiceScopeCore
 
+enum MicrophoneReadiness: Equatable {
+    case disconnected, waitingForSignal, tooQuiet, ready, tooLoud
+
+    var allowsRecording: Bool { self == .ready }
+    var shortLabel: String {
+        switch self {
+        case .disconnected: "MIC NOT CONNECTED"
+        case .waitingForSignal: "SPEAK TO SET LEVEL"
+        case .tooQuiet: "MIC OUT OF RANGE · TOO QUIET"
+        case .ready: "MIC LEVEL READY"
+        case .tooLoud: "MIC OUT OF RANGE · TOO LOUD"
+        }
+    }
+    var actionLabel: String {
+        switch self {
+        case .disconnected: "Microphone not connected"
+        case .waitingForSignal: "Speak to set microphone level"
+        case .tooQuiet: "Microphone too quiet — move closer"
+        case .ready: "Start recording"
+        case .tooLoud: "Microphone too loud — move back"
+        }
+    }
+}
+
+struct ReflectionContext: Identifiable, Equatable {
+    let id: UUID
+    let title: String
+    let createdAt: Date
+    let notes: String
+}
+
 @MainActor @Observable
 final class AppModel {
     let capture: CaptureCoordinator
@@ -9,6 +40,7 @@ final class AppModel {
     let context: ModelContext
     let coaching = CoachingService()
     let transcription = TranscriptionService()
+    let topics = PracticeTopicService()
     var goal: PracticeGoal {
         didSet {
             guard goal.isValid else { return }
@@ -17,9 +49,13 @@ final class AppModel {
         }
     }
     var mode: RecordingKind = .video
-    var targetDuration: Double = 300
+    var targetDuration: Double {
+        didSet { UserDefaults.standard.set(targetDuration, forKey: "practiceDuration") }
+    }
     var promptEnabled = true
-    var prompt = "Let your voice find an easy rhythm. Take a comfortable breath, and describe one small thing you enjoyed today."
+    var prompt = "Talk about a meal you really enjoy. What do you like about it? When do you usually have it? What is one memory you connect with it?"
+    var promptSource = "Built-in starter topic"
+    var isGeneratingTopic = false
     var selectedFocus: String {
         didSet { UserDefaults.standard.set(selectedFocus, forKey: "practiceFocus") }
     }
@@ -39,14 +75,20 @@ final class AppModel {
     var message: String?
     var orphanFiles = [URL]()
     var storageBytes: Int64 = 0
+    private var goalsForNextRecording: [String]?
+    private var reflectionNotesForNextRecording: String?
+    private var reflectionTitleForNextRecording: String?
     private var activeSession: RecordingSession?
     private var processing = Set<UUID>()
     private var processingTasks = [UUID: Task<Void, Never>]()
     private var captureGeneration = UUID()
+    private var usableMicrophoneFrames = 0
     @ObservationIgnored private var liveUpdatesTask: Task<Void, Never>?
 
     init(context: ModelContext, repository: LocalSessionRepository, capture: CaptureCoordinator = CaptureCoordinator()) {
         self.context = context; self.repository = repository; self.capture = capture
+        let savedDuration = UserDefaults.standard.double(forKey: "practiceDuration")
+        targetDuration = (60...7200).contains(savedDuration) ? savedDuration : 300
         selectedFocus = UserDefaults.standard.string(forKey: "practiceFocus") ?? "Pitch consistency"
         actionGoals = UserDefaults.standard.data(forKey: "actionGoals.v1").flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
         goal = UserDefaults.standard.data(forKey: "practiceGoal").flatMap { try? JSONDecoder().decode(PracticeGoal.self, from: $0) }.flatMap { $0.isValid ? $0 : nil } ?? PracticeGoal()
@@ -57,6 +99,11 @@ final class AppModel {
                 guard let self else { return }
                 guard self.isReady else { continue }
                 self.live = value
+                if MicrophoneLevelGate.classify(value.current.levelDBFS) == .usable {
+                    self.usableMicrophoneFrames = min(10, self.usableMicrophoneFrames + 1)
+                } else {
+                    self.usableMicrophoneFrames = 0
+                }
                 if self.isRecording { self.elapsed = value.current.time }
             }
         }
@@ -73,21 +120,32 @@ final class AppModel {
     }
     deinit { liveUpdatesTask?.cancel() }
 
-    let focusOptions = ["Pitch consistency", "Resonance", "Pacing", "Expression", "Everyday confidence"]
+    let focusOptions = ["Pitch consistency", "Clear communication", "Resonance", "Pacing", "Expression", "Everyday confidence"]
 
-    func chooseSurprisePrompt() {
-        let prompts = [
-            "Describe a small moment today that made you smile.",
-            "Explain how to make a favorite snack to someone who has never tried it.",
-            "Tell a friend about a place where you feel comfortable.",
-            "Share an opinion about a movie, game, book, or song you enjoy.",
-            "Imagine your ideal unhurried morning and talk through it.",
-            "Retell a harmless funny misunderstanding from your week."
-        ]
-        let previous = UserDefaults.standard.string(forKey: "lastPrompt")
-        prompt = prompts.filter { $0 != previous }.randomElement() ?? prompts[0]
+    var microphoneReadiness: MicrophoneReadiness {
+        guard isReady, capture.hasConnectedMicrophone else { return .disconnected }
+        guard let level = live?.current.levelDBFS else { return .waitingForSignal }
+        switch MicrophoneLevelGate.classify(level) {
+        case .tooQuiet: return .tooQuiet
+        case .tooLoud: return .tooLoud
+        case .usable: break
+        }
+        return usableMicrophoneFrames >= 5 ? .ready : .waitingForSignal
+    }
+
+    func generatePracticeTopic() async {
+        guard !isGeneratingTopic, !isRecording else { return }
+        isGeneratingTopic = true
+        defer { isGeneratingTopic = false }
+        let result = await topics.generate(focus: selectedFocus, durationMinutes: Int(targetDuration / 60))
+        prompt = result.prompt
+        promptSource = result.source
         UserDefaults.standard.set(prompt, forKey: "lastPrompt")
         promptEnabled = true
+    }
+
+    func setTargetDuration(minutes: Int) {
+        targetDuration = Double(min(120, max(1, minutes)) * 60)
     }
 
     func acceptGoal(_ text: String) {
@@ -98,9 +156,26 @@ final class AppModel {
 
     func removeGoal(_ text: String) { actionGoals.removeAll { $0 == text } }
 
+    func latestReflectionContext() -> ReflectionContext? {
+        var descriptor = FetchDescriptor<RecordingSession>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = 50
+        guard let session = try? context.fetch(descriptor).first(where: { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+        return ReflectionContext(id: session.id, title: session.title, createdAt: session.createdAt, notes: session.notes)
+    }
+
+    func configureNextRecording(reflection: ReflectionContext?, goals: [String], saveGoals: Bool) {
+        let cleanGoals = goals.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.reduce(into: [String]()) {
+            if !$0.contains($1) { $0.append($1) }
+        }
+        goalsForNextRecording = cleanGoals
+        reflectionNotesForNextRecording = reflection?.notes
+        reflectionTitleForNextRecording = reflection?.title
+        if saveGoals { actionGoals = cleanGoals }
+    }
+
     func prepare() async {
         guard !isPreparing, !isRecording else { return }
-        isPreparing = true; isReady = false; live = nil
+        isPreparing = true; isReady = false; live = nil; usableMicrophoneFrames = 0
         let generation = UUID()
         captureGeneration = generation
         defer { isPreparing = false }
@@ -114,6 +189,10 @@ final class AppModel {
 
     func startRecording() async {
         guard isReady, !isRecording, !isSaving else { return }
+        guard microphoneReadiness.allowsRecording else {
+            message = "Recording did not start. \(microphoneReadiness.shortLabel.capitalized)."
+            return
+        }
         isPreparing = true
         defer { isPreparing = false }
         var createdID: UUID?
@@ -122,7 +201,8 @@ final class AppModel {
             let exercise = promptEnabled ? prompt : "Free speech"
             let draft = try await repository.makeDraft(kind: mode, goal: goal, exercise: exercise)
             createdID = draft.id
-            let record = try RecordingSession(id: draft.id, title: mode == .video ? "Video practice" : "Voice practice", kind: mode, goal: goal, exercise: draft.exercise, promptText: promptEnabled ? prompt : nil, focusName: selectedFocus, goalsAtCapture: actionGoals, mediaPath: "\(draft.id.uuidString)/\(draft.temporaryURL.lastPathComponent)", archivePath: "\(draft.id.uuidString)/pitch.v1.json")
+            let sessionGoals = goalsForNextRecording ?? actionGoals
+            let record = try RecordingSession(id: draft.id, title: mode == .video ? "Video practice" : "Voice practice", kind: mode, goal: goal, exercise: draft.exercise, promptText: promptEnabled ? prompt : nil, focusName: selectedFocus, goalsAtCapture: sessionGoals, priorReflectionNotes: reflectionNotesForNextRecording, priorReflectionTitle: reflectionTitleForNextRecording, mediaPath: "\(draft.id.uuidString)/\(draft.temporaryURL.lastPathComponent)", archivePath: "\(draft.id.uuidString)/pitch.v1.json")
             context.insert(record); try context.save()
             activeSession = record
             try await capture.start(draft)
@@ -136,8 +216,9 @@ final class AppModel {
         }
     }
 
-    func stopRecording() async {
-        guard isRecording, !isSaving, let record = activeSession else { return }
+    @discardableResult
+    func stopRecording() async -> RecordingSession? {
+        guard isRecording, !isSaving, let record = activeSession else { return nil }
         isRecording = false; isSaving = true; isReady = false; startedAt = nil; live = nil
         defer { isSaving = false; activeSession = nil; capture.shutdown() }
         do {
@@ -152,13 +233,15 @@ final class AppModel {
             record.recoverableError = result.warning
             try context.save()
             elapsed = result.duration
-            message = "Recording saved. Open Recordings to replay it with your pitch trace."
+            message = "Recording saved."
             Task { await self.process(record) }
+            return record
         } catch {
             record.recordingState = ProcessingState.failed.rawValue
             record.recoverableError = error.localizedDescription
             try? context.save()
             self.error = error.localizedDescription
+            return nil
         }
     }
 
@@ -196,6 +279,7 @@ final class AppModel {
             try? context.save()
         }
         if retryTranscription {
+            invalidateCoaching(for: record, reason: "Transcription is being refreshed. Communication feedback will update when it finishes.")
             record.transcriptionState = ProcessingState.running.rawValue; record.transcriptionError = nil
             try? context.save()
             do {
@@ -211,7 +295,7 @@ final class AppModel {
             try? context.save()
         }
         guard !Task.isCancelled else { try? context.save(); return }
-        if retryCoaching, let metrics = record.metrics {
+        if (retryCoaching || retryTranscription), let metrics = record.metrics {
             record.coachingState = ProcessingState.running.rawValue
             record.coachingError = nil
             let report = await coaching.report(metrics: metrics, goal: record.goal, transcript: record.transcript)

@@ -42,11 +42,29 @@ struct SessionDetailView: View {
                 }
                 if let warning = session.recoverableError { Text(warning).font(.caption).foregroundStyle(.orange).scopeCard() }
 
-                if session.focusName != nil || session.promptText != nil || !session.goalsAtCapture.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("REFLECT & REVIEW").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(Theme.rose)
+                    Text("Your recording is saved. Capture what felt comfortable while it’s fresh.").font(.subheadline).foregroundStyle(.secondary)
+                    TextField("Session title", text: $session.title).textFieldStyle(.roundedBorder)
+                    TextField("What felt comfortable? What would you try next?", text: $session.notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
+                    Picker("Comfort", selection: $session.comfortRating) {
+                        Text("Not rated").tag(0)
+                        ForEach(1...5, id: \.self) { Text("\($0) / 5").tag($0) }
+                    }
+                    Text("Stop practice if you feel discomfort. A target percentage is a guide, not a requirement.").font(.caption2).foregroundStyle(Theme.muted)
+                }.scopeCard()
+
+                if session.focusName != nil || session.promptText != nil || !session.goalsAtCapture.isEmpty || session.priorReflectionNotes != nil {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("SESSION INTENT").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.5).foregroundStyle(Theme.pink)
                         if let focus = session.focusName { LabeledContent("Focus", value: focus) }
                         if let prompt = session.promptText { Text(prompt).font(.subheadline) }
+                        if let notes = session.priorReflectionNotes {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Carried from \(session.priorReflectionTitle ?? "last reflection")").font(.caption.weight(.semibold))
+                                Text(notes).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         if !session.goalsAtCapture.isEmpty { Text("Goals at recording: \(session.goalsAtCapture.joined(separator: " · "))").font(.caption).foregroundStyle(.secondary) }
                     }.scopeCard()
                 }
@@ -105,22 +123,39 @@ struct SessionDetailView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Label("Practice notes", systemImage: "sparkle").font(.headline)
+                        Label("Communication feedback", systemImage: "sparkle").font(.headline)
                         Spacer()
                         Button("Refresh") { Task { await model.process(session, retryTranscription: false) } }.font(.caption)
                     }
                     if let report = session.report {
                         Text(report.provider).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.mint)
                         Text(report.summary).font(.subheadline)
+                        if let communication = report.communicationMetrics {
+                            HStack {
+                                MetricTile(title: "Words", value: "\(communication.wordCount)")
+                                MetricTile(title: "Pace", value: communication.wordsPerMinute.map { "\(Int($0.rounded())) wpm" } ?? "—")
+                                MetricTile(title: "Fillers", value: "\(communication.fillerCount)")
+                            }
+                        }
+                        if let strengths = report.strengths, !strengths.isEmpty {
+                            Text("WHAT WORKED").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.2).foregroundStyle(Theme.mint)
+                            ForEach(Array(strengths.enumerated()), id: \.offset) { _, item in feedbackRow(item, symbol: "checkmark.circle.fill") }
+                        }
+                        if let improvements = report.improvements, !improvements.isEmpty {
+                            Text("TRY NEXT").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.2).foregroundStyle(Theme.pink)
+                            ForEach(Array(improvements.enumerated()), id: \.offset) { _, item in feedbackRow(item, symbol: "arrow.right.circle.fill") }
+                        }
                         ForEach(report.observations, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                        ForEach(Array(report.suggestions.enumerated()), id: \.offset) { index, text in
-                            HStack(alignment: .top) {
-                                Text("\(index + 1).").foregroundStyle(Theme.mint)
-                                Text(text).font(.subheadline)
-                                Spacer()
-                                Button { model.acceptGoal(text) } label: {
-                                    Image(systemName: model.actionGoals.contains(text) ? "checkmark.circle.fill" : "plus.circle")
-                                }.disabled(model.actionGoals.contains(text)).accessibilityLabel("Carry this goal into future sessions")
+                        if report.improvements?.isEmpty != false {
+                            ForEach(Array(report.suggestions.enumerated()), id: \.offset) { index, text in
+                                HStack(alignment: .top) {
+                                    Text("\(index + 1).").foregroundStyle(Theme.mint)
+                                    Text(text).font(.subheadline)
+                                    Spacer()
+                                    Button { model.acceptGoal(text) } label: {
+                                        Image(systemName: model.actionGoals.contains(text) ? "checkmark.circle.fill" : "plus.circle")
+                                    }.disabled(model.actionGoals.contains(text)).accessibilityLabel("Carry this goal into future sessions")
+                                }
                             }
                         }
                         ForEach(report.limitations, id: \.self) { Text($0).font(.caption2).foregroundStyle(Theme.muted) }
@@ -128,17 +163,6 @@ struct SessionDetailView: View {
                         Text(session.coachingError ?? "\(session.coachingState.capitalized) · Reports are based only on validated metrics and available transcript.")
                             .font(.caption).foregroundStyle(session.coachingError == nil ? Color.secondary : Color.orange)
                     }
-                }.scopeCard()
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Your reflection").font(.headline)
-                    TextField("Session title", text: $session.title).textFieldStyle(.roundedBorder)
-                    TextField("What felt comfortable? What would you try next?", text: $session.notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
-                    Picker("Comfort", selection: $session.comfortRating) {
-                        Text("Not rated").tag(0)
-                        ForEach(1...5, id: \.self) { Text("\($0) / 5").tag($0) }
-                    }
-                    Text("Stop practice if you feel discomfort. A target percentage is a guide, not a requirement.").font(.caption2).foregroundStyle(Theme.muted)
                 }.scopeCard()
 
                 HStack {
@@ -186,6 +210,36 @@ struct SessionDetailView: View {
             defer { exporting = false }
             do { exportURL = try await model.repository.export(archive: archive, sessionID: session.id, csv: csv) }
             catch { model.error = error.localizedDescription }
+        }
+    }
+    @ViewBuilder private func feedbackRow(_ item: CommunicationFeedbackItem, symbol: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Button {
+                if let start = item.start { playback.seek(start) }
+            } label: {
+                Image(systemName: symbol).foregroundStyle(Theme.mint)
+            }
+            .buttonStyle(.plain)
+            .disabled(item.start == nil)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(item.title).font(.subheadline.weight(.semibold))
+                    if let start = item.start {
+                        Button(timeLabel(start)) { playback.seek(start) }
+                            .font(.caption.monospacedDigit()).foregroundStyle(Theme.mint)
+                    }
+                }
+                Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                if let action = item.action { Text(action).font(.caption) }
+            }
+            Spacer()
+            if let action = item.action {
+                Button { model.acceptGoal(action) } label: {
+                    Image(systemName: model.actionGoals.contains(action) ? "checkmark.circle.fill" : "plus.circle")
+                }
+                .disabled(model.actionGoals.contains(action))
+                .accessibilityLabel("Carry this goal into future sessions")
+            }
         }
     }
 }

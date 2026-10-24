@@ -154,6 +154,48 @@ final class AnalysisPipelineTests: XCTestCase {
         XCTAssertLessThan(archive.metrics.acceptedVoicedDuration, 1.1)
         _ = try archive.validated()
     }
+    func testChunkedAudioKeepsEnoughContinuityForPitch() async throws {
+        let service = PitchAnalysisService()
+        service.reset(goal: PracticeGoal(), collecting: true)
+        let rate = 48000.0
+        let chunkSize = 960
+        for chunk in 0..<20 {
+            let samples = (0..<chunkSize).map { offset in
+                Float(0.35 * sin(2 * Double.pi * 180 * Double(chunk * chunkSize + offset) / rate))
+            }
+            service.submit(AudioChunk(samples: samples, sampleRate: rate, time: Double(chunk * chunkSize) / rate))
+        }
+        let archive: PitchArchive = await withCheckedContinuation { continuation in
+            service.finish(duration: 0.4, writerDrops: 0) { continuation.resume(returning: $0) }
+        }
+        XCTAssertGreaterThan(archive.samples.filter(\.isAccepted).count, 5)
+        XCTAssertEqual(archive.droppedAnalysisBuffers, 0)
+    }
+}
+
+@MainActor
+final class ReflectionContextTests: XCTestCase {
+    func testLatestReflectionAndRecordingSnapshotFields() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: RecordingSession.self, configurations: config)
+        let repository = LocalSessionRepository(root: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceScopeReflection-\(UUID().uuidString)"))
+        let older = try RecordingSession(id: UUID(), title: "Older", kind: .audio, goal: PracticeGoal(), exercise: "Test", mediaPath: "older/recording.m4a", archivePath: "older/pitch.v1.json")
+        older.createdAt = Date(timeIntervalSinceNow: -100)
+        older.notes = "Keep the opening direct."
+        let newer = try RecordingSession(id: UUID(), title: "Newer", kind: .audio, goal: PracticeGoal(), exercise: "Test", mediaPath: "newer/recording.m4a", archivePath: "newer/pitch.v1.json")
+        newer.notes = "Pause before the example."
+        container.mainContext.insert(older)
+        container.mainContext.insert(newer)
+        try container.mainContext.save()
+        let model = AppModel(context: container.mainContext, repository: repository)
+        let reflection = try XCTUnwrap(model.latestReflectionContext())
+        XCTAssertEqual(reflection.title, "Newer")
+        XCTAssertEqual(reflection.notes, "Pause before the example.")
+
+        let snapshot = try RecordingSession(id: UUID(), title: "Snapshot", kind: .video, goal: PracticeGoal(), exercise: "Test", goalsAtCapture: ["Lead with the point"], priorReflectionNotes: reflection.notes, priorReflectionTitle: reflection.title, mediaPath: "snapshot/recording.mov", archivePath: "snapshot/pitch.v1.json")
+        XCTAssertEqual(snapshot.goalsAtCapture, ["Lead with the point"])
+        XCTAssertEqual(snapshot.priorReflectionNotes, reflection.notes)
+    }
 }
 
 final class MediaWriterTests: XCTestCase {

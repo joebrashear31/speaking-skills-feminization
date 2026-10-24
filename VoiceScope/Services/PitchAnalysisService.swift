@@ -15,13 +15,15 @@ struct LivePitch: Sendable {
     let droppedBuffers: Int
     /// Normalized recent PCM magnitudes for the live waveform. Display-only; never persisted as an acoustic metric.
     let waveform: [Float]
+    let rejectionReason: PitchRejectionReason?
 }
 
-/// A single worker plus one replaceable pending chunk bounds memory and latency.
+/// A single worker plus a short FIFO preserves contiguous audio while bounding latency.
 final class PitchAnalysisService: @unchecked Sendable {
     private let queue = DispatchQueue(label: "voicescope.pitch", qos: .userInitiated)
     private let lock = NSLock()
-    private var pending: AudioChunk?
+    private var pending = [AudioChunk]()
+    private let maximumPendingChunks = 24
     private var working = false
     private var dropped = 0
     private var pcm = [Float]()
@@ -42,7 +44,7 @@ final class PitchAnalysisService: @unchecked Sendable {
     func noteDroppedBuffer() { lock.lock(); dropped += 1; lock.unlock() }
 
     func reset(goal: PracticeGoal, collecting: Bool) {
-        lock.lock(); pending = nil; lock.unlock()
+        lock.lock(); pending.removeAll(keepingCapacity: true); lock.unlock()
         queue.async { [self] in
             self.goal = goal; self.collecting = collecting
             pcm.removeAll(keepingCapacity: true); samples.removeAll(keepingCapacity: true)
@@ -55,8 +57,12 @@ final class PitchAnalysisService: @unchecked Sendable {
 
     func submit(_ chunk: AudioChunk) {
         lock.lock()
-        if pending != nil { dropped += 1 }
-        pending = chunk
+        pending.append(chunk)
+        if pending.count > maximumPendingChunks {
+            let overflow = pending.count - maximumPendingChunks
+            pending.removeFirst(overflow)
+            dropped += overflow
+        }
         let launch = !working
         working = true
         lock.unlock()
@@ -65,8 +71,8 @@ final class PitchAnalysisService: @unchecked Sendable {
 
     private func takeNext() -> AudioChunk? {
         lock.lock(); defer { lock.unlock() }
-        let next = pending; pending = nil
-        if next == nil { working = false }
+        let next = pending.isEmpty ? nil : pending.removeFirst()
+        if pending.isEmpty, next == nil { working = false }
         return next
     }
 
@@ -106,7 +112,7 @@ final class PitchAnalysisService: @unchecked Sendable {
                 lastPublish = frame.time
                 let metric = accumulator.metrics(timelineDuration: frame.time + frame.duration)
                 lock.lock(); let dropCount = dropped; lock.unlock()
-                onUpdate?(LivePitch(current: frame, displayHz: smoothed, rollingSamples: Array(samples.suffix(601)), metrics: metric, droppedBuffers: dropCount, waveform: waveform))
+                onUpdate?(LivePitch(current: frame, displayHz: smoothed, rollingSamples: Array(samples.suffix(601)), metrics: metric, droppedBuffers: dropCount, waveform: waveform, rejectionReason: estimate.rejectionReason))
             }
             pcm.removeFirst(hop); pcmTime += Double(hop) / rate
         }
@@ -127,8 +133,8 @@ final class PitchAnalysisService: @unchecked Sendable {
     func finish(duration: Double, writerDrops: Int, completion: @escaping @Sendable (PitchArchive) -> Void) {
         // Capture is stopped before this call. Process the final pending chunk first.
         queue.async { [self] in
-            lock.lock(); let final = pending; pending = nil; let dropCount = dropped; lock.unlock()
-            if let final { consume(final) }
+            lock.lock(); let final = pending; pending.removeAll(keepingCapacity: true); let dropCount = dropped; working = false; lock.unlock()
+            for chunk in final { consume(chunk) }
             collecting = false
             completion(PitchArchive(goal: goal, sampleRates: rates.sorted(), droppedAnalysisBuffers: dropCount, droppedWriterSamples: writerDrops, samples: samples, metrics: MetricsCalculator.calculate(samples: samples, goal: goal, timelineDuration: duration)))
         }

@@ -25,6 +25,15 @@ final class PitchTests: XCTestCase {
             }
         }
     }
+    func testConfiguredFrequencyBoundariesAreInclusive() throws {
+        var detector = YINPitchDetector()
+        detector.minimumHz = 100
+        detector.maximumHz = 300
+        for hz in [100.0, 300.0] {
+            let value = try XCTUnwrap(detector.detect(samples: signal(hz), sampleRate: 48000).hertz)
+            XCTAssertEqual(value, hz, accuracy: 3)
+        }
+    }
     func testHarmonicRichAndOctaveCases() throws {
         for hz in [80.0, 120, 180, 220, 300] {
             let result = YINPitchDetector().detect(samples: signal(hz, harmonic: true), sampleRate: 48000)
@@ -104,6 +113,23 @@ final class MetricsTests: XCTestCase {
         XCTAssertEqual(report.suggestions.count, 3)
         XCTAssertFalse(report.limitations.isEmpty)
     }
+    func testLegacyCoachingReportStillDecodes() throws {
+        let json = Data(#"{"provider":"Legacy","summary":"Summary","observations":[],"suggestions":[],"limitations":[]}"#.utf8)
+        let report = try JSONDecoder().decode(CoachingReport.self, from: json)
+        XCTAssertEqual(report.provider, "Legacy")
+        XCTAssertNil(report.communicationMetrics)
+    }
+    func testTranscriptProducesGroundedCommunicationFeedback() async throws {
+        let transcript = [
+            TranscriptSegment(start: 0, end: 8, originalText: "Um I I want to explain the decision and basically give every detail before the point."),
+            TranscriptSegment(start: 8, end: 16, originalText: "The main point is that testing the idea first reduces risk.")
+        ]
+        let m = MetricsCalculator.calculate(samples: [], goal: goal, timelineDuration: 16)
+        let report = try await DeterministicCoachingProvider().report(metrics: m, goal: goal, transcript: transcript)
+        XCTAssertEqual(report.communicationMetrics?.wordCount, 27)
+        XCTAssertFalse(report.improvements?.isEmpty ?? true)
+        XCTAssertTrue(report.suggestions.contains { $0.contains("pause") || $0.contains("Pause") || $0.contains("point") })
+    }
     func testRunningMetricsMatchFinalDurationWeighting() throws {
         var accumulator = LiveMetricsAccumulator()
         var samples = [PitchSample]()
@@ -126,5 +152,49 @@ final class MetricsTests: XCTestCase {
         XCTAssertFalse(sample.isAccepted)
         let m = MetricsCalculator.calculate(samples: [sample], goal: goal)
         XCTAssertEqual(m.acceptedVoicedDuration, 0)
+    }
+}
+
+final class PitchPlotScaleTests: XCTestCase {
+    let goal = PracticeGoal(minimumHz: 170, maximumHz: 220)
+
+    func sample(_ time: Double, _ hertz: Double?) -> PitchSample {
+        PitchSample(time: time, duration: 0.02, hertz: hertz, confidence: hertz == nil ? 0 : 0.99, levelDBFS: -18)
+    }
+
+    func testRollingTimeWindowKeepsNowAtRightEdge() {
+        let scale = PitchPlotScale(samples: [], goal: goal, endTime: 12, window: 8)
+        XCTAssertEqual(scale.timeStart, 4)
+        XCTAssertEqual(scale.timeEnd, 12)
+        XCTAssertEqual(scale.normalizedX(for: 12), 1)
+        XCTAssertEqual(scale.normalizedX(for: 8), 0.5)
+        XCTAssertEqual(scale.normalizedX(for: 4), 0)
+    }
+
+    func testYAxisContainsGoalAndRecentPitchUsingStableTicks() {
+        let scale = PitchPlotScale(samples: [sample(7.9, 305)], goal: goal, endTime: 8)
+        XCTAssertLessThanOrEqual(scale.minimumHz, goal.minimumHz)
+        XCTAssertGreaterThanOrEqual(scale.maximumHz, 305)
+        XCTAssertTrue([25.0, 50.0, 100.0].contains(scale.tickStepHz))
+        XCTAssertTrue(scale.yTicks.allSatisfy { $0 >= scale.minimumHz && $0 <= scale.maximumHz })
+        XCTAssertLessThan(scale.normalizedY(for: 305), scale.normalizedY(for: 180))
+    }
+
+    func testSilenceAndOldSamplesDoNotDistortCurrentYAxis() {
+        let baseline = PitchPlotScale(samples: [], goal: goal, endTime: 20)
+        let scale = PitchPlotScale(samples: [sample(2, 500), sample(19, nil)], goal: goal, endTime: 20)
+        XCTAssertEqual(scale.minimumHz, baseline.minimumHz)
+        XCTAssertEqual(scale.maximumHz, baseline.maximumHz)
+    }
+}
+
+final class MicrophoneLevelGateTests: XCTestCase {
+    func testClassifiesRecordingLimitsInclusively() {
+        XCTAssertEqual(MicrophoneLevelGate.classify(-51), .tooQuiet)
+        XCTAssertEqual(MicrophoneLevelGate.classify(-50), .usable)
+        XCTAssertEqual(MicrophoneLevelGate.classify(-18), .usable)
+        XCTAssertEqual(MicrophoneLevelGate.classify(-1), .usable)
+        XCTAssertEqual(MicrophoneLevelGate.classify(0), .tooLoud)
+        XCTAssertEqual(MicrophoneLevelGate.classify(.nan), .tooQuiet)
     }
 }

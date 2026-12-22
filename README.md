@@ -28,8 +28,9 @@ Calibration estimates pitch, relative levels and quiet intervals in memory. Tran
 
 ## Start here
 
-- **Home** combines drill selection, goals and Start practice. Tap the drill title for impromptu practice or a structured exercise. Check Remind me to review for a one-time notification at the next preferred time outside quiet hours.
-- **Review** lists sessions and filters unfinished videos. After capture, Next moves from a local recap into silent, audio and combined review. Save observations per pass and select goals for the next conversation.
+- **Home** combines drill selection, goals and Start practice. Tap the drill title for impromptu practice or a structured exercise.
+  Home shows the next practice or an overdue session based on your schedule. One minute of saved practice can bridge the latest missed session. Daily plans show consecutive days and other schedules show consecutive scheduled sessions. Use Streaks & achievements → Reset streak to start over without deleting recordings or your best daily streak.
+- **Review** opens saved videos in the same recap shown after capture. Tap Next for silent, audio and combined review, or Schedule review for later to choose a reminder time. Tap the circle beside a video to mark it reviewed without completing the passes. Tap again to reopen it. Select all applies to the current filter. Archive hides sessions from Home and cancels their reminders. Restore them from Archived.
 - **Progress** compares sessions over seven days, thirty days or all time.
 - **Settings** manages goals, schedule, calibration and developer testing.
 

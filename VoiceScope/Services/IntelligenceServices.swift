@@ -80,14 +80,53 @@ actor PracticeTopicService {
             && !words.contains("and") && !words.contains("or")
     }
 
-    func generate(focus: String, recent: [String]) async -> PracticeTopicResult {
+    static func shortIdea(_ text: String) -> String? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.count <= 90, value.split(whereSeparator: \.isWhitespace).count <= 12,
+              value.dropLast().rangeOfCharacter(from: CharacterSet(charactersIn: "?!;•").union(.newlines)) == nil,
+              !value.contains(". ") else { return nil }
+        return value
+    }
+
+    static func subjectWords(_ text: String) -> [String] {
+        let ignored: Set<String> = [
+            "a", "an", "the", "of", "on", "in", "at", "for", "to", "from", "with", "and", "or", "about",
+            "i", "me", "my", "we", "our", "you", "your", "it", "this", "that", "is", "are", "was", "were",
+            "what", "why", "how", "when", "where", "who", "do", "did", "does", "can", "could", "would",
+            "please", "want", "talk", "discuss", "tell", "ask", "question", "topic", "idea", "first", "last"
+        ]
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        var seen = Set<String>()
+        return words.filter { !ignored.contains($0) && seen.insert($0).inserted }
+    }
+
+    static func accepts(_ question: String, idea: String?, recent: [String]) -> Bool {
+        guard isSingleQuestion(question),
+              !recent.contains(where: { $0.localizedCaseInsensitiveContains(question) }) else { return false }
+        guard let idea else { return true }
+        let subject = subjectWords(idea)
+        let matches = Set(subject).intersection(subjectWords(question))
+        return !subject.isEmpty && matches.count >= min(3, subject.count)
+            && question.caseInsensitiveCompare(idea) != .orderedSame
+    }
+
+    func generate(focus: String, recent: [String], idea: String? = nil) async -> PracticeTopicResult {
         #if canImport(FoundationModels)
-        if #available(iOS 26.0, *),
-           let prompt = try? await FoundationTopicProvider.generate(focus: focus, recent: recent),
-           !recent.contains(where: { $0.localizedCaseInsensitiveContains(prompt) }) {
-            return PracticeTopicResult(prompt: prompt, source: "Apple Intelligence · on device")
+        if #available(iOS 26.0, *) {
+            for attempt in 0..<(idea == nil ? 1 : 2) {
+                guard !Task.isCancelled,
+                      let prompt = try? await FoundationTopicProvider.generate(
+                        focus: focus, recent: recent, idea: idea, retry: attempt > 0
+                      ) else { break }
+                if Self.accepts(prompt, idea: idea, recent: recent) {
+                    return PracticeTopicResult(prompt: prompt, source: "Apple Intelligence · on device")
+                }
+            }
         }
         #endif
+        if let idea {
+            return PracticeTopicResult(prompt: idea, source: "Your idea · no AI suggestion")
+        }
         return PracticeTopicResult(prompt: Self.nextOpener(avoiding: recent), source: "Built-in offline topic")
     }
 }

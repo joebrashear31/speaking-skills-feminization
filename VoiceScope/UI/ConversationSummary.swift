@@ -42,19 +42,23 @@ struct ConversationSummary: View {
                         DisclosureGroup(item.title) { Text(item.detail) }
                     }
                 }.scopeCard()
-                if session.kind == .video && session.reviewCount < 3 { ReviewCheck(model: model, video: session) }
             }.padding(20)
         }
         .background(Theme.background)
         .navigationTitle("Session recap").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Close", action: close) }
         .safeAreaInset(edge: .bottom) {
-            NavigationLink {
-                SessionDetailView(model: model, session: session, finishFlow: close)
-            } label: {
-                Label(session.kind == .video ? "Next · Guided review" : "Next · Listen back", systemImage: "arrow.right")
-                    .font(.headline).frame(maxWidth: .infinity).padding()
-                    .foregroundStyle(.white).background(Theme.action, in: RoundedRectangle(cornerRadius: 14))
+            VStack(spacing: 8) {
+                if session.needsReview {
+                    ReviewSchedule(model: model, video: session, onScheduled: close)
+                }
+                NavigationLink {
+                    SessionDetailView(model: model, session: session, finishFlow: close)
+                } label: {
+                    Label(session.kind == .video ? "Next · Guided review" : "Next · Listen back", systemImage: "arrow.right")
+                        .font(.headline).frame(maxWidth: .infinity).padding()
+                        .foregroundStyle(.white).background(Theme.action, in: RoundedRectangle(cornerRadius: 14))
+                }
             }.padding().background(.bar)
         }
         .task(id: session.transcriptData) {

@@ -175,6 +175,56 @@ final class AnalysisPipelineTests: XCTestCase {
 
 @MainActor
 final class ReflectionContextTests: XCTestCase {
+    func testQuickReviewAndArchivePreserveProgress() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: RecordingSession.self, configurations: config)
+        let video = try RecordingSession(id: UUID(), title: "Video", kind: .video, goal: PracticeGoal(), exercise: "Test", mediaPath: "test.mov", archivePath: "pitch.json")
+        container.mainContext.insert(video)
+        video.recordingState = "complete"
+        video.completedPasses = 1
+        video.visualNotes = "Wave"
+        video.reminderDate = Date().addingTimeInterval(3600)
+        XCTAssertTrue(ReviewFilter.scheduled.includes(video, now: Date()))
+        video.setReviewed(true)
+        XCTAssertNil(video.reminderDate)
+        XCTAssertTrue(ReviewFilter.reviewed.includes(video, now: Date()))
+        XCTAssertFalse(video.needsReview)
+        video.setArchived(true)
+        try container.mainContext.save()
+        let context = ModelContext(container)
+        let saved = try XCTUnwrap(context.fetch(FetchDescriptor<RecordingSession>()).first)
+        XCTAssertTrue(saved.isReviewed)
+        XCTAssertFalse(ReviewFilter.all.includes(saved, now: Date()))
+        XCTAssertTrue(ReviewFilter.archived.includes(saved, now: Date()))
+        saved.setReviewed(false)
+        XCTAssertFalse(saved.needsReview)
+        saved.setArchived(false)
+        XCTAssertTrue(ReviewFilter.unfinished.includes(saved, now: Date()))
+        XCTAssertEqual(saved.reviewCount, 1)
+        XCTAssertEqual(saved.visualNotes, "Wave")
+    }
+
+    func testTypedIdeaRequiresSpecificQuestion() {
+        let idea = "My first team meeting"
+        let match = "What surprised you at your first team meeting?"
+        XCTAssertTrue(PracticeTopicService.accepts(match, idea: idea, recent: []))
+        XCTAssertFalse(PracticeTopicService.accepts(match, idea: idea, recent: [match]))
+        XCTAssertFalse(PracticeTopicService.accepts("How did your day unfold?", idea: idea, recent: []))
+        XCTAssertFalse(PracticeTopicService.accepts("What inspires your team?", idea: idea, recent: []))
+        XCTAssertFalse(PracticeTopicService.accepts("What makes teamwork fun?", idea: "team", recent: []))
+        XCTAssertTrue(PracticeTopicService.accepts("What sparked your interest in pottery?", idea: "Pottery", recent: []))
+        XCTAssertTrue(PracticeTopicService.accepts("How did your day unfold?", idea: nil, recent: []))
+    }
+
+    func testTypedTopicLimits() {
+        XCTAssertEqual(PracticeTopicService.shortIdea("  My first team meeting  "), "My first team meeting")
+        XCTAssertEqual(PracticeTopicService.shortIdea("What made today special?"), "What made today special?")
+        for invalid in [" ", "Why? How?", "Two\nlines", "One. Two.", String(repeating: "a", count: 91),
+                        String(repeating: "word ", count: 13)] {
+            XCTAssertNil(PracticeTopicService.shortIdea(invalid))
+        }
+    }
+
     func testOneConciseTopic() {
         XCTAssertTrue(PracticeTopicService.isSingleQuestion("What did you learn today?"))
         for bad in ["What happened? Why?", "Topic: How was your day?", "What happened and how did you react?", "What was the most important thing you ever learned during your first year at work?"] {

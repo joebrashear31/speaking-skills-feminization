@@ -73,7 +73,7 @@ private struct PreRecordingReview: View {
     @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
 
     private var pendingReviews: [RecordingSession] {
-        sessions.filter { $0.kind == .video && $0.recordingState == ProcessingState.complete.rawValue && $0.reviewCount < 3 }
+        sessions.filter { $0.needsReview }
     }
 
     var body: some View {
@@ -158,8 +158,8 @@ private struct PreRecordingReview: View {
                 }
             }
             .navigationTitle("Before you record")
-            .navigationDestination(item: $reviewing) { video in
-                SessionDetailView(model: model, session: video)
+            .fullScreenCover(item: $reviewing) { video in
+                NavigationStack { ConversationSummary(model: model, session: video) { reviewing = nil } }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .sheet(isPresented: $editingTarget) { GoalEditor(model: model) }

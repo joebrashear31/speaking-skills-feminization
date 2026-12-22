@@ -36,6 +36,8 @@ final class RecordingSession {
     var combinedNotes: String?
     var reviewTodos: String?
     var completedPasses: Int?
+    var quickReviewed: Bool?
+    var archivedAt: Date?
     var reminderDate: Date?
     var observationData: Data?
 
@@ -48,8 +50,25 @@ final class RecordingSession {
     }
 
     var reviewCount: Int { min(3, max(0, completedPasses ?? 0)) }
+    var isReviewable: Bool { kind == .video && recordingState == ProcessingState.complete.rawValue }
+    var isReviewed: Bool { quickReviewed == true || reviewCount == 3 }
+    var needsReview: Bool { isReviewable && !isReviewed && archivedAt == nil }
+
+    func setReviewed(_ reviewed: Bool) {
+        guard isReviewable else { return }
+        quickReviewed = reviewed && reviewCount < 3
+        if !reviewed && reviewCount == 3 { completedPasses = 0 }
+        if reviewed { reminderDate = nil }
+    }
+
+    func setArchived(_ archived: Bool) {
+        archivedAt = archived ? Date() : nil
+        if archived { reminderDate = nil }
+    }
+
     var reviewLabel: String {
-        switch reviewCount {
+        if isReviewed { return "Reviewed" }
+        return switch reviewCount {
         case 0: "Unreviewed"
         case 3: "Reviewed"
         default: "Review in progress · \(reviewCount)/3"

@@ -5,9 +5,8 @@ import VoiceScopeCore
 struct SessionDetailView: View {
     let model: AppModel
     @Bindable var session: RecordingSession
-    var finishFlow: (() -> Void)? = nil
+    let finishFlow: () -> Void
     @State private var showGoals = false
-    @State private var showSummary = false
     @State private var drafts = ["", "", ""]
     @State private var playback = PlaybackCoordinator()
     @State private var archive: PitchArchive?
@@ -25,7 +24,7 @@ struct SessionDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if guided {
-                    if session.reviewCount < 3 { ReviewCheck(model: model, video: session) }
+                    if session.needsReview { ReviewSchedule(model: model, video: session) }
                     Text("GUIDED REVIEW · " + session.reviewLabel).font(.caption.bold())
                     Picker("Review pass", selection: Binding(get: { pass }, set: { if $0 <= session.reviewCount { selectPass($0) } })) {
                         Text("1 · Silent").tag(0)
@@ -211,20 +210,11 @@ struct SessionDetailView: View {
             }.padding(20)
         }
         .background(Theme.background).navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if finishFlow == nil {
-                Button("Recap") { playback.player.pause(); showSummary = true }
-            } else {
-                Button("Close") { finishFlow?() }
-            }
-        }
-        .fullScreenCover(isPresented: $showSummary) {
-            NavigationStack { ConversationSummary(model: model, session: session) { showSummary = false } }
-        }
+        .toolbar { Button("Close", action: finishFlow) }
         .sheet(isPresented: $showGoals) {
             ConversationGoals(model: model, session: session) {
                 showGoals = false
-                finishFlow?()
+                finishFlow()
             }
         }
         .sensoryFeedback(.success, trigger: session.reviewCount)
@@ -269,7 +259,7 @@ struct SessionDetailView: View {
             if let segment { Text(segment.text).font(.callout).foregroundStyle(.secondary) }
             Button("Prepare a focused drill on Home") {
                 playback.player.pause()
-                finishFlow?()
+                finishFlow()
                 model.retryExercise = Exercise(category: "Core skills", title: "Focused replay", minutes: 1,
                     prompt: segment?.text ?? session.promptText ?? session.exercise, cue: cue)
             }.buttonStyle(.borderedProminent)
@@ -311,13 +301,16 @@ struct SessionDetailView: View {
                     Button(["Finish silent pass → Audio", "Finish audio pass → Both", "Mark reviewed"][index]) {
                         appendDraft(index)
                         let previous = session.completedPasses
+                        let reminder = session.reminderDate
                         session.completedPasses = index + 1
+                        if index == 2 { session.reminderDate = nil }
                         do {
                             try model.context.save()
                             if index < 2 { selectPass(index + 1) }
-                            else { playback.player.pause(); VideoAlert.cancel(session.id); session.reminderDate = nil; showGoals = true }
+                            else { playback.player.pause(); VideoAlert.cancel(session.id); showGoals = true }
                         } catch {
                             session.completedPasses = previous
+                            session.reminderDate = reminder
                             model.error = error.localizedDescription
                         }
                     }.buttonStyle(.borderedProminent).disabled(playback.duration <= 0)

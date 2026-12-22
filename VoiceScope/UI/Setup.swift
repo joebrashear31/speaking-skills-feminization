@@ -21,9 +21,8 @@ struct Setup: View {
     private func finish() {
         if coach.preview { dismiss(); return }
         coach.plan.started = coach.plan.started ?? Date()
-        if !coach.plan.goals.isEmpty {
-            model.selectedFocus = (coach.plan.goals + coach.plan.contexts).joined(separator: ", ")
-        }
+        let focus = coach.plan.goals + coach.plan.contexts
+        model.selectedFocus = focus.isEmpty ? "Speak clearly" : focus.joined(separator: ", ")
         model.setTargetDuration(minutes: coach.plan.minutes)
         coach.setup = false
     }
@@ -54,8 +53,7 @@ struct Setup: View {
                             if !restoreStatus.isEmpty { Text(restoreStatus) }
                         }
                     case 1:
-                        Label("Pick your first goal to lead the way.", systemImage: "flag.fill").font(.headline)
-                        choices(Plan.goals, $coach.plan.goals, limit: 3)
+                        PracticeGoals(plan: $coach.plan)
                     case 2:
                         choices(Plan.contexts, $coach.plan.contexts, limit: 10)
                     case 3:
@@ -85,7 +83,10 @@ struct Setup: View {
                         NavigationLink("Calibrate my voice") { Calibration(model: model, coach: coach) }
                         if let baseline = coach.baselines.last { BaselineSummary(value: baseline) }
                     default:
-                        Text(coach.plan.goals.joined(separator: " · ")).font(.headline)
+                        if let primary = coach.plan.primaryGoal {
+                            Label("Primary · \(primary)", systemImage: "star.fill").font(.headline)
+                            ForEach(coach.plan.goals.dropFirst(), id: \.self) { Text($0) }
+                        }
                         Text("\(coach.plan.minutes) minutes on \(coach.plan.days.count) days each week")
                         Picker("Training track", selection: Binding(get: { track }, set: { track = $0 })) {
                             ForEach(TrainingLibrary.categories, id: \.self) { Text($0) }
@@ -104,12 +105,6 @@ struct Setup: View {
                         if page == 7 {
                             finish()
                         } else {
-                            if page == 1 {
-                                let goal = coach.plan.goals.first ?? ""
-                                if ["Lower pitch","Raise pitch","Steady pitch","Feminine voice","Masculine voice","Androgynous voice","Resonance"].contains(goal) { track = "Voice Lab" }
-                                else if goal == "Tell better stories" { track = "Social" }
-                                else if goal != "Executive presence" { track = "Core skills" }
-                            }
                             page += 1
                         }
                     }.buttonStyle(.borderedProminent).controlSize(.large).disabled(page == 1 && coach.plan.goals.isEmpty)
@@ -117,6 +112,9 @@ struct Setup: View {
             }.animation(reduced ? nil : .spring(duration: 0.38), value: page)
             .sensoryFeedback(.selection, trigger: page)
             .sensoryFeedback(.selection, trigger: coach.plan.goals)
+            .onChange(of: coach.plan.primaryGoal) {
+                if let category = coach.plan.primaryCategory { track = category.track }
+            }
             .navigationTitle(titles[page]).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(coach.plan.started == nil ? "Skip" : "Done") {
                 finish()
@@ -132,6 +130,71 @@ struct Setup: View {
             } label: {
                 Label(value, systemImage: list.wrappedValue.contains(value) ? "checkmark.circle.fill" : "circle")
             }.disabled(list.wrappedValue.count >= limit && !list.wrappedValue.contains(value))
+        }
+    }
+}
+
+private struct PracticeGoals: View {
+    @Binding var plan: Plan
+    @State private var category: GoalCategory
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(plan: Binding<Plan>) {
+        _plan = plan
+        _category = State(initialValue: plan.wrappedValue.primaryCategory ?? .professional)
+    }
+
+    var body: some View {
+        Section {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2)) {
+                ForEach(GoalCategory.allCases, id: \.self) { tab in
+                    Button { category = tab } label: {
+                        Text(tab.rawValue).font(.subheadline.weight(.semibold))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(category == tab ? Color.white : Color.primary)
+                            .background(category == tab ? Theme.navy : Color.secondary.opacity(0.1),
+                                        in: RoundedRectangle(cornerRadius: 12))
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(category == tab ? .isSelected : [])
+                }
+            }
+            ForEach(category.options, id: \.self) { goal in
+                let selected = plan.goals.contains(goal)
+                Button { plan.toggleGoal(goal) } label: {
+                    Label(goal, systemImage: selected ? "checkmark.circle.fill" : "circle")
+                }
+                .disabled(!selected && plan.goals.count >= Plan.goalLimit)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        } header: {
+            Text("\(plan.goals.count) of \(Plan.goalLimit) selected")
+        } footer: {
+            Text(plan.goals.count >= Plan.goalLimit ? "Remove a goal to choose another." : "Choose from any category. Your first pick becomes primary.")
+        }
+
+        if !plan.goals.isEmpty {
+            Section {
+                ForEach(plan.goals, id: \.self) { goal in
+                    let primary = plan.primaryGoal == goal
+                    HStack {
+                        Button { plan.makePrimary(goal) } label: {
+                            Label(goal, systemImage: primary ? "star.fill" : "star")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(primary ? "Primary goal, \(goal)" : "Make \(goal) primary")
+                        .accessibilityAddTraits(primary ? .isSelected : [])
+                        Button { plan.toggleGoal(goal) } label: {
+                            Image(systemName: "xmark.circle").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Remove \(goal)")
+                    }.buttonStyle(.borderless)
+                }
+            } header: {
+                Text("Your goals")
+            } footer: {
+                Text("Tap a star to choose the primary goal that guides your practice.")
+            }
         }
     }
 }

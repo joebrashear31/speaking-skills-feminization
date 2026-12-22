@@ -136,12 +136,12 @@ final class AppModel {
         return usableMicrophoneFrames >= 5 ? .ready : .waitingForSignal
     }
 
-    func practiceTopic(avoiding previous: String) async -> PracticeTopicResult {
+    func practiceTopic(avoiding previous: String, idea: String? = nil) async -> PracticeTopicResult {
         var query = FetchDescriptor<RecordingSession>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         query.fetchLimit = 12
         var recent = (try? context.fetch(query).compactMap(\.promptText)) ?? []
         if !previous.isEmpty { recent.insert(previous, at: 0) }
-        return await topics.generate(focus: selectedFocus, recent: recent)
+        return await topics.generate(focus: selectedFocus, recent: recent, idea: idea)
     }
 
     func setTargetDuration(minutes: Int) {
@@ -159,7 +159,7 @@ final class AppModel {
     func latestReflectionContext() -> ReflectionContext? {
         var descriptor = FetchDescriptor<RecordingSession>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         descriptor.fetchLimit = 50
-        guard let session = try? context.fetch(descriptor).first(where: { !$0.reflectionSummary.isEmpty }) else { return nil }
+        guard let session = try? context.fetch(descriptor).first(where: { $0.archivedAt == nil && !$0.reflectionSummary.isEmpty }) else { return nil }
         return ReflectionContext(id: session.id, title: session.title, createdAt: session.createdAt, notes: session.reflectionSummary)
     }
 

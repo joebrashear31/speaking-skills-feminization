@@ -23,7 +23,7 @@ public enum PitchRejectionReason: String, Equatable, Sendable {
 }
 
 public struct YINPitchDetector: PitchDetecting {
-    public static let version = "yin-1.0"
+    public static let version = "yin-1.1"
     public var minimumHz: Double = 60
     public var maximumHz: Double = 600
     public var silenceThresholdDBFS: Double = -55
@@ -82,7 +82,20 @@ public struct YINPitchDetector: PitchDetecting {
             }
             lag += 1
         }
-        guard let tau = candidate else { return PitchEstimate(hertz: nil, confidence: 0, levelDBFS: level, rejectionReason: .noPeriodicCandidate) }
+        guard let tau = candidate else {
+            // Short syllables can be masked by transitions at either edge.
+            // Retry once at the same timestamp, preserving full-window mic level.
+            if Double(samples.count) >= sampleRate * 0.075 {
+                let half = Int(sampleRate * 0.020)
+                let center = samples.count / 2
+                var retry = detect(samples: Array(samples[(center-half)..<(center+half)]), sampleRate: sampleRate)
+                if retry.hertz != nil {
+                    retry.levelDBFS = level
+                    return retry
+                }
+            }
+            return PitchEstimate(hertz: nil, confidence: 0, levelDBFS: level, rejectionReason: .noPeriodicCandidate)
+        }
         let confidence = max(0, min(1, 1 - normalized[tau]))
         var refined = Double(tau)
         if tau > 1 && tau < high {

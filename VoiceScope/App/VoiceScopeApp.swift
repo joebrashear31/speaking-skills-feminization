@@ -27,7 +27,7 @@ struct VoiceScopeApp: App {
             if let model, let container {
                 RootView(model: model).modelContainer(container)
             } else {
-                ContentUnavailableView("Library unavailable", systemImage: "externaldrive.badge.exclamationmark", description: Text(startupError ?? "Unlock your iPhone and reopen Femme Voicifier to try again."))
+                ContentUnavailableView("Library unavailable", systemImage: "externaldrive.badge.exclamationmark", description: Text(startupError ?? "Unlock your iPhone and reopen Voicifier to try again."))
             }
         }
     }
@@ -36,20 +36,54 @@ struct VoiceScopeApp: App {
 struct RootView: View {
     @Bindable var model: AppModel
     @State private var tab = 0
+    @State private var launchID = UUID()
+    @State private var exercise: Exercise?
+    @State private var showSetup = false
+
+    private func start(_ selection: Exercise?) {
+        guard model.access.allowed else { model.access.showing = true; return }
+        exercise = selection
+        launchID = UUID()
+        showSetup = true
+        tab = 1
+    }
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
+        @Bindable var access = model.access
+        @Bindable var coach = model.coach
         TabView(selection: $tab) {
-            NavigationStack { PracticeView(model: model) }.tabItem { Label("Practice", systemImage: "waveform") }.tag(0)
-            NavigationStack { RecordingsView(model: model) }.tabItem { Label("Recordings", systemImage: "play.rectangle") }.tag(1)
-            NavigationStack { ProgressViewScreen(model: model) }.tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(2)
-            NavigationStack { SettingsView(model: model) }.tabItem { Label("Settings", systemImage: "slider.horizontal.3") }.tag(3)
+            NavigationStack { TodayView(model: model, start: start) }
+                .tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
+            NavigationStack {
+                PracticeView(model: model, preRecordingReviewPresented: $showSetup, exercise: $exercise)
+            }.id(launchID).tabItem { Label("Practice", systemImage: "waveform") }.tag(1)
+            NavigationStack { ProgressViewScreen(model: model) }
+                .tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(2)
+            NavigationStack { TrainingLibrary(model: model, start: start) }
+                .tabItem { Label("Library", systemImage: "books.vertical") }.tag(3)
         }
-        .tint(Theme.mint)
+        .tint(Theme.accent)
         .environment(model)
+        .modifier(ReminderSync(model: model))
+        .sheet(isPresented: $access.showing) { MembershipView().environment(access) }
+        .fullScreenCover(isPresented: $coach.setup, onDismiss: {
+            if !access.allowed { access.showing = true }
+        }) { Setup(model: model, coach: coach) }
+        .sheet(isPresented: $coach.calibrating) { NavigationStack { Calibration(model: model, coach: coach) } }
+        .task { await access.monitor() }
+        .task { coach.reconcileDays() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { coach.reconcileDays(); Task { await access.refresh() } }
+        }
         .task { await model.reconcile() }
-        .onChange(of: tab) { _, value in if value != 0 { Task { await model.suspendCapture() } } }
+        .onChange(of: model.retryExercise?.title) { _, _ in
+            guard let request = model.retryExercise else { return }
+            model.retryExercise = nil
+            start(request)
+        }
+        .onChange(of: tab) { _, value in if value != 1 { Task { await model.suspendCapture() } } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { Task { await model.suspendCapture() } } }
-        .alert("Femme Voicifier", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert("Voicifier", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) { model.error = nil }
             Button("iPhone Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
         } message: { Text(model.error ?? "") }

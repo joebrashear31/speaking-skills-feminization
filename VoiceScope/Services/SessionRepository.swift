@@ -106,7 +106,7 @@ actor LocalSessionRepository: SessionRepository {
         var errorDescription: String? {
             switch self {
             case .invalidPath: "The session contains an invalid file path."
-            case .insufficientSpace: "Femme Voicifier needs at least 100 MB free to start recording. Free some space and try again."
+            case .insufficientSpace: "Voicifier needs at least 100 MB free to start recording. Free some space and try again."
             }
         }
     }

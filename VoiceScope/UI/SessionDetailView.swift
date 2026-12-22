@@ -14,18 +14,37 @@ struct SessionDetailView: View {
     @State private var editingSegment: TranscriptSegment?
     @State private var confirmTranscriptionRetry = false
     @State private var playbackRate: Float = 1
+    @State private var selectedPass: Int?
+    private var pass: Int { selectedPass ?? min(2, session.reviewCount) }
+    private var guided: Bool { session.kind == .video && session.recordingState == ProcessingState.complete.rawValue }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if guided {
+                    Text("GUIDED REVIEW · " + session.reviewLabel).font(.caption.bold())
+                    Picker("Review pass", selection: Binding(get: { pass }, set: { selectPass($0) })) {
+                        Text("1 · Silent").tag(0)
+                        Text("2 · Audio").tag(1)
+                        Text("3 · Both").tag(2)
+                    }.pickerStyle(.segmented)
+                }
                 if let error = playback.error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).scopeCard()
                 } else {
-                    ZStack {
-                        VideoPlayer(player: playback.player)
-                        if let archive { PlaybackOverlay(archive: archive, time: playback.time) }
+                    if guided && pass == 1 {
+                        Label("Listening only", systemImage: "headphones").frame(maxWidth: .infinity).scopeCard()
+                    } else {
+                        ZStack {
+                            if guided && pass == 0 {
+                                SilentPreview(player: playback.player)
+                            } else {
+                                VideoPlayer(player: playback.player)
+                                if let archive { PlaybackOverlay(archive: archive, time: playback.time) }
+                            }
+                        }
+                        .frame(height: session.kind == .video ? 310 : 150)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
                     }
-                    .frame(height: session.kind == .video ? 340 : 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
                     HStack {
                         Button { playback.player.play() } label: { Label("Play", systemImage: "play.fill") }
                         Button { playback.player.pause() } label: { Label("Pause", systemImage: "pause.fill") }
@@ -39,11 +58,15 @@ struct SessionDetailView: View {
                     }
                     Slider(value: Binding(get: { min(playback.time, max(0.01, playback.duration)) }, set: { playback.seek($0) }), in: 0...max(0.01, playback.duration))
                         .accessibilityLabel("Playback position in seconds")
+                    if guided { reviewFields }
+                }
+                if !guided || pass == 2 {
+                    nextStep
                 }
                 if let warning = session.recoverableError { Text(warning).font(.caption).foregroundStyle(.orange).scopeCard() }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("REFLECT & REVIEW").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(Theme.rose)
+                    Text("REFLECT & REVIEW").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(Theme.accent)
                     Text("Your recording is saved. Capture what felt comfortable while it’s fresh.").font(.subheadline).foregroundStyle(.secondary)
                     TextField("Session title", text: $session.title).textFieldStyle(.roundedBorder)
                     TextField("What felt comfortable? What would you try next?", text: $session.notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
@@ -56,7 +79,7 @@ struct SessionDetailView: View {
 
                 if session.focusName != nil || session.promptText != nil || !session.goalsAtCapture.isEmpty || session.priorReflectionNotes != nil {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("SESSION INTENT").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.5).foregroundStyle(Theme.pink)
+                        Text("SESSION INTENT").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.5).foregroundStyle(Theme.accent)
                         if let focus = session.focusName { LabeledContent("Focus", value: focus) }
                         if let prompt = session.promptText { Text(prompt).font(.subheadline) }
                         if let notes = session.priorReflectionNotes {
@@ -112,7 +135,7 @@ struct SessionDetailView: View {
                         ForEach(session.transcript) { segment in
                             Button { playback.seek(segment.start) } label: {
                                 HStack(alignment: .top, spacing: 12) {
-                                    Text(timeLabel(segment.start)).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.mint)
+                                    Text(timeLabel(segment.start)).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.accent)
                                     Text(segment.text).font(.subheadline).foregroundStyle(.primary).multilineTextAlignment(.leading)
                                 }.padding(.vertical, 4)
                             }.buttonStyle(.plain)
@@ -123,12 +146,12 @@ struct SessionDetailView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Label("Communication feedback", systemImage: "sparkle").font(.headline)
+                        Label("Communication feedback", systemImage: "list.bullet.clipboard").font(.headline)
                         Spacer()
                         Button("Refresh") { Task { await model.process(session, retryTranscription: false) } }.font(.caption)
                     }
                     if let report = session.report {
-                        Text(report.provider).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.mint)
+                        Text(report.provider).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.accent)
                         Text(report.summary).font(.subheadline)
                         if let communication = report.communicationMetrics {
                             HStack {
@@ -138,18 +161,18 @@ struct SessionDetailView: View {
                             }
                         }
                         if let strengths = report.strengths, !strengths.isEmpty {
-                            Text("WHAT WORKED").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.2).foregroundStyle(Theme.mint)
+                            Text("WHAT WORKED").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.2).foregroundStyle(Theme.accent)
                             ForEach(Array(strengths.enumerated()), id: \.offset) { _, item in feedbackRow(item, symbol: "checkmark.circle.fill") }
                         }
                         if let improvements = report.improvements, !improvements.isEmpty {
-                            Text("TRY NEXT").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.2).foregroundStyle(Theme.pink)
+                            Text("TRY NEXT").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.2).foregroundStyle(Theme.accent)
                             ForEach(Array(improvements.enumerated()), id: \.offset) { _, item in feedbackRow(item, symbol: "arrow.right.circle.fill") }
                         }
                         ForEach(report.observations, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                         if report.improvements?.isEmpty != false {
                             ForEach(Array(report.suggestions.enumerated()), id: \.offset) { index, text in
                                 HStack(alignment: .top) {
-                                    Text("\(index + 1).").foregroundStyle(Theme.mint)
+                                    Text("\(index + 1).").foregroundStyle(Theme.accent)
                                     Text(text).font(.subheadline)
                                     Spacer()
                                     Button { model.acceptGoal(text) } label: {
@@ -176,11 +199,12 @@ struct SessionDetailView: View {
                 if let exportURL { ShareLink(item: exportURL) { Label("Share prepared \(exportURL.pathExtension.uppercased())", systemImage: "square.and.arrow.up") } }
             }.padding(20)
         }
-        .background(GlamourBackdrop()).navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
+        .background(Theme.background).navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
         .task {
             do {
                 let url = try model.repository.url(for: session.mediaPath)
                 if try await model.repository.exists(path: session.mediaPath) { mediaURL = url }
+                playback.player.isMuted = guided && pass == 0
                 await playback.load(url: url)
                 archive = try await model.repository.loadArchive(path: session.archivePath)
             } catch { archiveError = "Pitch data is unavailable: \(error.localizedDescription)" }
@@ -203,6 +227,67 @@ struct SessionDetailView: View {
             }
         }
     }
+    private var nextStep: some View {
+        let suggestion = session.report?.improvements?.first
+        let cue = suggestion?.action ?? session.goalsAtCapture.first ?? session.report?.suggestions.first ?? "Repeat the opening in one clear sentence."
+        let moment = suggestion?.start ?? playback.time
+        let segment = session.transcript.first { $0.start <= moment && moment <= $0.end }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Next take").font(.headline)
+            Text(cue)
+            if let time = suggestion?.start {
+                Button("Replay \(timeLabel(time))") { playback.seek(time); playback.player.play() }
+            }
+            if let segment { Text(segment.text).font(.callout).foregroundStyle(.secondary) }
+            Button("Practice this moment") {
+                playback.player.pause()
+                model.retryExercise = Exercise(category: "Core skills", title: "Focused replay", minutes: 1,
+                    prompt: segment?.text ?? session.promptText ?? session.exercise, cue: cue)
+            }.buttonStyle(.borderedProminent)
+        }.scopeCard()
+    }
+
+    private func selectPass(_ index: Int) {
+        playback.player.pause()
+        playback.player.isMuted = index == 0
+        playback.seek(0)
+        selectedPass = index
+    }
+
+    private var reviewFields: some View {
+        let index = pass
+        let key = [\RecordingSession.visualNotes, \.listeningNotes, \.combinedNotes][index]
+        let hints = ["Watch your posture, gestures and expression.", "Listen for pace, pauses and emphasis.", "How do your gestures and voice work together?"]
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(hints[index]).font(.subheadline)
+            TextField("Pass \(index + 1) notes", text: Binding(
+                get: { session[keyPath: key] ?? "" },
+                set: { session[keyPath: key] = $0 }
+            ), axis: .vertical).lineLimit(2...6).textFieldStyle(.roundedBorder)
+            TextField("To-dos for next recording", text: Binding(
+                get: { session.reviewTodos ?? "" }, set: { session.reviewTodos = $0 }
+            ), axis: .vertical).lineLimit(1...5).textFieldStyle(.roundedBorder)
+            if session.reviewCount < 3 {
+                if index == session.reviewCount {
+                    Button(["Finish silent pass → Audio", "Finish audio pass → Both", "Mark reviewed"][index]) {
+                        let previous = session.completedPasses
+                        session.completedPasses = index + 1
+                        do {
+                            try model.context.save()
+                            if index < 2 { selectPass(index + 1) }
+                            else { playback.player.pause() }
+                        } catch {
+                            session.completedPasses = previous
+                            model.error = error.localizedDescription
+                        }
+                    }.buttonStyle(.borderedProminent).disabled(playback.duration <= 0)
+                } else {
+                    Button("Resume pass \(session.reviewCount + 1)") { selectPass(session.reviewCount) }
+                }
+            }
+        }.scopeCard()
+    }
+
     private func export(csv: Bool) {
         guard let archive else { return }
         exporting = true
@@ -217,7 +302,7 @@ struct SessionDetailView: View {
             Button {
                 if let start = item.start { playback.seek(start) }
             } label: {
-                Image(systemName: symbol).foregroundStyle(Theme.mint)
+                Image(systemName: symbol).foregroundStyle(Theme.accent)
             }
             .buttonStyle(.plain)
             .disabled(item.start == nil)
@@ -226,7 +311,7 @@ struct SessionDetailView: View {
                     Text(item.title).font(.subheadline.weight(.semibold))
                     if let start = item.start {
                         Button(timeLabel(start)) { playback.seek(start) }
-                            .font(.caption.monospacedDigit()).foregroundStyle(Theme.mint)
+                            .font(.caption.monospacedDigit()).foregroundStyle(Theme.accent)
                     }
                 }
                 Text(item.detail).font(.caption).foregroundStyle(.secondary)
@@ -241,6 +326,17 @@ struct SessionDetailView: View {
                 .accessibilityLabel("Carry this goal into future sessions")
             }
         }
+    }
+}
+
+private struct SilentPreview: UIViewRepresentable {
+    let player: AVPlayer
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+    func makeUIView(context: Context) -> Surface { Surface() }
+    func updateUIView(_ view: Surface, context: Context) {
+        (view.layer as? AVPlayerLayer)?.player = player
     }
 }
 
@@ -268,7 +364,7 @@ private struct PlaybackOverlay: View {
             VStack(spacing: 7) {
                 HStack(alignment: .bottom, spacing: 2) {
                     ForEach(Array(window.suffix(32).enumerated()), id: \.offset) { _, sample in
-                        Capsule().fill(Theme.pink).frame(maxWidth: .infinity, minHeight: 2, maxHeight: max(2, 30 * level(sample.levelDBFS)))
+                        Capsule().fill(Theme.trace).frame(maxWidth: .infinity, minHeight: 2, maxHeight: max(2, 30 * level(sample.levelDBFS)))
                     }
                 }.frame(height: 30)
                 HStack {

@@ -1,7 +1,38 @@
-# Femme Voicifier
+# Voicifier
 
-A native SwiftUI iPhone voice-practice app built around front-camera recording, live pitch,
-personal target bands, and duration-weighted in-target percentage. Shipping deployment target: iOS 27+.
+Voicifier is a private iPhone communication coach for presentations, everyday conversations and personal voice practice. The shipping target is iOS 27+.
+
+## Test without payment
+
+Run the VoiceScope scheme in Debug. Finish setup or tap Skip, then choose **Continue free for testing**. This persists locally without creating a transaction. Toggle **Free developer access** in Settings to test the locked state. Validation also defines DEBUG. Release and TestFlight builds ignore this preference.
+
+Open **Today → profile → Developer testing** in Debug or Validation. Replay onboarding with an unsaved plan and three seconds per calibration step. Preview simulated streaks, missed days and revival without altering the real dashboard. The test alert uses a separate identifier and fires after five seconds, so leave the app immediately. Notification permission and iOS Focus settings still apply.
+
+Subscription simulations affect recording access until reset or relaunch. Expired takes priority over free developer access and uses a simulated lock screen. Trial and Subscribed unlock capture without billing. Real recordings made during testing are still saved. Reset testing overrides cancels the pending test alert and restores normal access, preserving the separate free developer preference.
+
+The Debug launch scheme references Voicifier.storekit for simulated billing. For production, create one subscription group in App Store Connect and add both auto-renewable products at the same service level.
+
+- com.joebrashear.voicescope.monthly — USD 10.99 monthly
+- com.joebrashear.voicescope.yearly — USD 104.99 annually
+- Configure a one-month free introductory trial for each. Check localized pricing, trial eligibility, privacy policy and terms before submission.
+
+Verify local purchase, restore, renewal, cancellation, refund, expiration and an ineligible second trial in StoreKit testing and sandbox. Existing media and notes stay accessible when entitlement lapses. The paid gate applies to new practice captures. Calibration is free.
+
+## Practice plan
+
+Select up to three goals and choose a schedule. The plan advances on qualifying practice days (one minute total), so the 30th practice day can fall after the trial. Changing weekdays recalculates scheduled streaks against the selected schedule. Personal history starts with this feature. All-data deletion resets practice history and calibration. Optional local reminders schedule up to 28 days ahead and refresh when the app opens. Quiet hours, Silent and vacation mode suppress alerts, including trial reminders.
+
+Calibration estimates pitch, relative levels and quiet intervals in memory. Transcription-based pace and fillers are available separately in regular recording reviews.
+
+## Start here
+
+- **Today** lets you select a training track, start a suggested exercise or choose an impromptu topic. Use the profile button to change the weekly session goal.
+- **Practice** opens recording setup, including review reminders, personal pitch targets and a choice of camera or audio only.
+- **Progress** compares sessions over seven days, thirty days or all time. Open Recordings here or from Today.
+- **Library** includes professional, core and social exercises plus Voice Lab for personal and gender-affirming practice.
+- **Review** offers silent, listening and combined passes for video. Practice this moment starts a one-minute retake using the available transcript segment or the session prompt.
+
+The live rhythm estimate counts voiced energy rises over a rolling eight seconds. Quiet time uses a relative −50 dBFS threshold. Noise, gain and distance affect both. Words per minute and possible fillers depend on a saved transcript.
 
 ## Implemented
 
@@ -10,7 +41,7 @@ personal target bands, and duration-weighted in-target percentage. Shipping depl
 - Live YIN pitch detector plus waveform/dBFS and pitch overlays inside the camera preview,
   with a clear face area, hideable metrics, target band, personal consistency goal, and
   rolling time/Hz axes. Record/stop is pinned on screen.
-- Practice is a minimal entry screen with one **Open mic & camera** button; capture then fills
+- Practice has a **Review & open camera** button for setup. Capture then fills
   the screen. A passive microphone-level gate replaces any separate mic-check step: recording
   stays disabled when the mic is disconnected or its input is outside the supported dBFS range.
 - SwiftData library, versioned pitch sidecars, relative paths, recovery states, notes,
@@ -24,7 +55,7 @@ personal target bands, and duration-weighted in-target percentage. Shipping depl
 - Progress charts, exercise/mode filters, and two-session comparisons.
 - On-device SpeechAnalyzer/SpeechTranscriber and Foundation Models provider source,
   guarded for SDK/runtime availability; deterministic coaching and unavailable states
-  work with the installed older SDK. The modern Speech/Foundation Models branches are **not locally compiled yet**.
+  work with the installed older SDK. The iOS 27 simulator build compiles both providers. Hardware availability varies.
 - Protected local files, CloudKit disabled, backup exclusion, storage usage, and confirmed deletion.
 
 No accounts, analytics, API keys, remote model calls, or placeholder transcripts are included.
@@ -40,10 +71,15 @@ without inferring gender or assigning a gender/quality score.
    `com.joebrashear.voicescope` bundle identifier unless you deliberately intend to create a different app identity.
 4. Connect an iPhone running iOS 27+, trust the Mac, and enable Developer Mode if prompted.
 5. Select that iPhone as the destination and press Run (`⌘R`).
-6. Open Practice, tap **Open mic & camera**, and grant access when prompted. Capture opens
-   full-screen; tap the topic card to read it, generate another, or change the duration.
-7. Speak until the microphone indicator says ready, tap Start recording, then Stop & review.
-   The saved session opens directly in its reflection/review screen.
+6. Select Practice and tap **Review & open camera**. Check any unfinished video reviews and read your latest
+   reflection and to-dos. Adjust your pitch range and consistency percentage here or use
+   the target button on the camera preview before recording.
+7. Each session gets a new opening question. The local topic picker avoids recent openings,
+   and Apple Intelligence adds follow-up questions when available. Tap the topic for another.
+8. Speak until the microphone is ready, tap Start recording, then Stop & review.
+9. Watch silently, listen with the picture hidden, then review both together. Scrub to skip
+   ahead and write notes for each pass. Finish each pass to save progress. Recordings shows
+   which videos still need review. The reminder appears inside the app before recording.
 
 Front-camera preference is 720p/30 fps subject to device support. Preview is mirrored;
 saved video is intentionally unmirrored and portrait. Video stops when the app leaves

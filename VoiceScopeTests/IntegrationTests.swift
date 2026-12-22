@@ -175,6 +175,36 @@ final class AnalysisPipelineTests: XCTestCase {
 
 @MainActor
 final class ReflectionContextTests: XCTestCase {
+    func testTopicsRotateAcrossRecentVideos() {
+        var recent = [String]()
+        for _ in 0..<100 {
+            let opener = PracticeTopicService.nextOpener(avoiding: recent)
+            XCTAssertFalse(recent.prefix(10).contains { $0.hasPrefix(opener) })
+            recent.insert(opener + " Follow up.", at: 0)
+        }
+    }
+
+    func testGuidedReviewPersistsAndCarriesForward() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: RecordingSession.self, configurations: config)
+        let video = try RecordingSession(id: UUID(), title: "Video", kind: .video, goal: PracticeGoal(), exercise: "Test", mediaPath: "test.mov", archivePath: "pitch.json")
+        XCTAssertEqual(video.reviewLabel, "Unreviewed")
+        container.mainContext.insert(video)
+        video.visualNotes = "Look up"
+        video.listeningNotes = "Slow down"
+        video.combinedNotes = "Keep the gesture"
+        video.reviewTodos = "Pause"
+        video.completedPasses = 2
+        try container.mainContext.save()
+        let context = ModelContext(container)
+        let saved = try XCTUnwrap(context.fetch(FetchDescriptor<RecordingSession>()).first)
+        XCTAssertEqual(saved.reviewCount, 2)
+        let model = AppModel(context: context, repository: LocalSessionRepository(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+        XCTAssertEqual(model.latestReflectionContext()?.notes, "Visual: Look up\nAudio: Slow down\nTogether: Keep the gesture\nTo do: Pause")
+        saved.completedPasses = 3
+        XCTAssertEqual(saved.reviewLabel, "Reviewed")
+    }
+
     func testLatestReflectionAndRecordingSnapshotFields() throws {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: RecordingSession.self, configurations: config)

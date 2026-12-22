@@ -1,4 +1,4 @@
-# Femme Voicifier architecture
+# Voicifier architecture
 
 ## Threads and ownership
 
@@ -63,7 +63,7 @@ implemented; share retained media when playable or delete the session deliberate
 Transcripts, original/user-edited segment text, reports, notes, and processing errors are
 stored as metadata. JSON/CSV sharing creates explicit protected temporary exports; managed
 exports are removed when deleting their session or all session data. Copies already shared
-outside Femme Voicifier are outside the app's control.
+outside Voicifier are outside the app's control.
 
 ## Intelligence
 

@@ -15,6 +15,16 @@ final class PitchTests: XCTestCase {
             return Float(0.5 * fundamental)
         }
     }
+    func testShortVoicedSyllableBetweenGaps() throws {
+        for rate in [44100.0, 48000.0] {
+            var samples = signal(120, rate: rate)
+            let edge = samples.count / 4
+            for i in samples.indices where i < edge || i >= samples.count - edge { samples[i] = 0 }
+            let estimate = YINPitchDetector().detect(samples: samples, sampleRate: rate)
+            XCTAssertEqual(try XCTUnwrap(estimate.hertz), 120, accuracy: 3)
+        }
+    }
+
     func testPeriodicFixturesAtActualRates() throws {
         let detector = YINPitchDetector()
         for rate in [44100.0, 48000.0] {

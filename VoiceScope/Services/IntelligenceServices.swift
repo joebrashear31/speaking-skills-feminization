@@ -51,37 +51,42 @@ struct PracticeTopicResult: Sendable {
 }
 
 actor PracticeTopicService {
-    func generate(focus: String, durationMinutes: Int) async -> PracticeTopicResult {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *),
-           let prompt = try? await FoundationTopicProvider.generate(focus: focus, durationMinutes: durationMinutes) {
-            return PracticeTopicResult(prompt: prompt, source: "Apple Intelligence · on device")
+    static let openers = [
+        "How did your day unfold?",
+        "What was the highlight of your week?",
+        "What made you light up recently?",
+        "What did you learn that surprised you?",
+        "What are you working on improving?",
+        "Tell a story about a challenge you faced.",
+        "When did someone change your perspective?",
+        "What small win are you proud of?",
+        "Describe a conversation that stayed with you.",
+        "What are you looking forward to?",
+        "When did a plan go sideways?",
+        "What would you love to teach a friend?"
+    ]
+
+    static func nextOpener(avoiding recent: [String]) -> String {
+        let options = openers.filter { opener in
+            !recent.prefix(11).contains { $0.hasPrefix(opener) }
         }
-        #endif
-        return PracticeTopicResult(
-            prompt: Self.fallbackPrompt(focus: focus, durationMinutes: durationMinutes),
-            source: "Built-in offline topic"
-        )
+        return options.randomElement() ?? openers[0]
     }
 
-    private static func fallbackPrompt(focus _: String, durationMinutes: Int) -> String {
-        let subjects = [
-            "a meal you really enjoy",
-            "a place where you feel comfortable",
-            "something that made you smile recently",
-            "a movie, show, or book you like",
-            "what you enjoy doing on a free day",
-            "a favorite memory from a trip or day out",
-            "a small part of your daily routine",
-            "your favorite time of year"
-        ]
+    func generate(focus: String, durationMinutes: Int, recent: [String]) async -> PracticeTopicResult {
+        let opener = Self.nextOpener(avoiding: recent)
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *),
+           let prompt = try? await FoundationTopicProvider.generate(focus: focus, durationMinutes: durationMinutes, opener: opener, recent: recent),
+           !recent.contains(where: { $0.hasSuffix(prompt) }) {
+            return PracticeTopicResult(prompt: opener + " " + prompt, source: "Apple Intelligence · on device")
+        }
+        #endif
         let angles = [
-            "What do you like about it? When did you first notice or experience it? What is one story you remember about it?",
-            "Describe it in your own words. How does it make you feel? What would you tell a friend about it?",
-            "What does it look, sound, or feel like? Why is it memorable to you? Has your opinion of it changed over time?"
+            "Set the scene. What happened next? How did you feel afterward?",
+            "What detail stands out? Why does it matter to you? What might happen next?",
+            "Tell it as if a friend were there. What would they notice? What would you want them to remember?"
         ]
-        let subject = subjects.randomElement() ?? subjects[0]
-        let angle = angles.randomElement() ?? angles[0]
-        return "Talk for about \(durationMinutes) minute\(durationMinutes == 1 ? "" : "s") about \(subject). \(angle)"
+        return PracticeTopicResult(prompt: opener + " " + (angles.randomElement() ?? angles[0]), source: "Built-in offline topic")
     }
 }

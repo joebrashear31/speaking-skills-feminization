@@ -35,6 +35,8 @@ struct ReflectionContext: Identifiable, Equatable {
 
 @MainActor @Observable
 final class AppModel {
+    let access = Membership()
+    let coach = Coach()
     let capture: CaptureCoordinator
     let repository: LocalSessionRepository
     let context: ModelContext
@@ -52,9 +54,11 @@ final class AppModel {
     var targetDuration: Double {
         didSet { UserDefaults.standard.set(targetDuration, forKey: "practiceDuration") }
     }
+    var retryExercise: Exercise?
+    var sessionExercise: String?
     var promptEnabled = true
-    var prompt = "Talk about a meal you really enjoy. What do you like about it? When do you usually have it? What is one memory you connect with it?"
-    var promptSource = "Built-in starter topic"
+    var prompt = ""
+    var promptSource = ""
     var isGeneratingTopic = false
     var selectedFocus: String {
         didSet { UserDefaults.standard.set(selectedFocus, forKey: "practiceFocus") }
@@ -137,7 +141,12 @@ final class AppModel {
         guard !isGeneratingTopic, !isRecording else { return }
         isGeneratingTopic = true
         defer { isGeneratingTopic = false }
-        let result = await topics.generate(focus: selectedFocus, durationMinutes: Int(targetDuration / 60))
+        var query = FetchDescriptor<RecordingSession>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        query.fetchLimit = 12
+        var recent = (try? context.fetch(query).compactMap(\.promptText)) ?? []
+        if !prompt.isEmpty { recent.insert(prompt, at: 0) }
+        let result = await topics.generate(focus: selectedFocus, durationMinutes: Int(targetDuration / 60), recent: recent)
+        guard !isRecording, !Task.isCancelled else { return }
         prompt = result.prompt
         promptSource = result.source
         UserDefaults.standard.set(prompt, forKey: "lastPrompt")
@@ -159,8 +168,8 @@ final class AppModel {
     func latestReflectionContext() -> ReflectionContext? {
         var descriptor = FetchDescriptor<RecordingSession>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         descriptor.fetchLimit = 50
-        guard let session = try? context.fetch(descriptor).first(where: { !$0.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
-        return ReflectionContext(id: session.id, title: session.title, createdAt: session.createdAt, notes: session.notes)
+        guard let session = try? context.fetch(descriptor).first(where: { !$0.reflectionSummary.isEmpty }) else { return nil }
+        return ReflectionContext(id: session.id, title: session.title, createdAt: session.createdAt, notes: session.reflectionSummary)
     }
 
     func configureNextRecording(reflection: ReflectionContext?, goals: [String], saveGoals: Bool) {
@@ -188,6 +197,7 @@ final class AppModel {
     }
 
     func startRecording() async {
+        guard access.allowed else { error = "Open Settings to review your subscription."; return }
         guard isReady, !isRecording, !isSaving else { return }
         guard microphoneReadiness.allowsRecording else {
             message = "Recording did not start. \(microphoneReadiness.shortLabel.capitalized)."
@@ -198,11 +208,11 @@ final class AppModel {
         var createdID: UUID?
         let generation = captureGeneration
         do {
-            let exercise = promptEnabled ? prompt : "Free speech"
+            let exercise = sessionExercise ?? (promptEnabled ? "Reading prompt" : "Free speech")
             let draft = try await repository.makeDraft(kind: mode, goal: goal, exercise: exercise)
             createdID = draft.id
             let sessionGoals = goalsForNextRecording ?? actionGoals
-            let record = try RecordingSession(id: draft.id, title: mode == .video ? "Video practice" : "Voice practice", kind: mode, goal: goal, exercise: draft.exercise, promptText: promptEnabled ? prompt : nil, focusName: selectedFocus, goalsAtCapture: sessionGoals, priorReflectionNotes: reflectionNotesForNextRecording, priorReflectionTitle: reflectionTitleForNextRecording, mediaPath: "\(draft.id.uuidString)/\(draft.temporaryURL.lastPathComponent)", archivePath: "\(draft.id.uuidString)/pitch.v1.json")
+            let record = try RecordingSession(id: draft.id, title: sessionExercise ?? (mode == .video ? "Video practice" : "Voice practice"), kind: mode, goal: goal, exercise: draft.exercise, promptText: promptEnabled ? prompt : nil, focusName: sessionExercise ?? selectedFocus, goalsAtCapture: sessionGoals, priorReflectionNotes: reflectionNotesForNextRecording, priorReflectionTitle: reflectionTitleForNextRecording, mediaPath: "\(draft.id.uuidString)/\(draft.temporaryURL.lastPathComponent)", archivePath: "\(draft.id.uuidString)/pitch.v1.json")
             context.insert(record); try context.save()
             activeSession = record
             try await capture.start(draft)
@@ -233,6 +243,7 @@ final class AppModel {
             record.recoverableError = result.warning
             try context.save()
             elapsed = result.duration
+            coach.record(record)
             message = "Recording saved."
             Task { await self.process(record) }
             return record
@@ -349,6 +360,7 @@ final class AppModel {
         do {
             try await repository.deleteAll()
             try context.delete(model: RecordingSession.self); try context.save()
+            coach.clearHistory()
             orphanFiles = []; storageBytes = 0
         } catch { self.error = error.localizedDescription }
     }

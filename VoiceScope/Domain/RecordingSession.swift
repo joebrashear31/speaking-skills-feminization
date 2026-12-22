@@ -31,6 +31,30 @@ final class RecordingSession {
     var goalsAtCaptureData: Data?
     var priorReflectionNotes: String?
     var priorReflectionTitle: String?
+    var visualNotes: String?
+    var listeningNotes: String?
+    var combinedNotes: String?
+    var reviewTodos: String?
+    var completedPasses: Int?
+
+    var reviewCount: Int { min(3, max(0, completedPasses ?? 0)) }
+    var reviewLabel: String {
+        switch reviewCount {
+        case 0: "Unreviewed"
+        case 3: "Reviewed"
+        default: "Review in progress · \(reviewCount)/3"
+        }
+    }
+
+    var reflectionSummary: String {
+        var lines = [notes.trimmingCharacters(in: .whitespacesAndNewlines)]
+        for (label, text) in [("Visual", visualNotes), ("Audio", listeningNotes), ("Together", combinedNotes), ("To do", reviewTodos)] {
+            if let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                lines.append("\(label): \(value)")
+            }
+        }
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
 
     init(id: UUID, title: String, kind: RecordingKind, goal: PracticeGoal, exercise: String, promptText: String? = nil, focusName: String? = nil, goalsAtCapture: [String] = [], priorReflectionNotes: String? = nil, priorReflectionTitle: String? = nil, mediaPath: String, archivePath: String) throws {
         self.id = id; createdAt = Date(); self.title = title; kindRaw = kind.rawValue

@@ -12,7 +12,7 @@ Use a Release build for performance measurements.
 ## First run
 
 1. Install with the VoiceScope scheme using Xcode 27 and the iOS 27 SDK.
-2. Confirm Practice initially contains one Open mic & camera entry button and no minimized preview.
+2. Confirm Practice initially contains one Review & open camera entry button and no minimized preview.
 3. Tap the button, grant microphone and camera access, and confirm a mirrored full-screen preview.
 4. Confirm the collapsed topic card is readable over the preview. Expand it, generate a new topic,
    and set 5, 30, and 120-minute targets. Confirm the chosen target persists after relaunch.

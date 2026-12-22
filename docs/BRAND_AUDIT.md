@@ -1,14 +1,14 @@
-# Femme Voicifier brand audit
+# Voicifier brand audit
 
-Audit date: October 15, 2026.
+The public name is Voicifier.
 
 ## Rebranded surfaces
 
 - Home-screen display name and camera/microphone permission copy
 - Practice-screen wordmark, app alerts, storage errors, and settings/about copy
 - README and product-facing documentation headings
-- Blush, rose, lavender, champagne, sparkle, gradient-border, and soft-shadow treatments
-- Complete iPhone `AppIcon` catalog derived from the supplied pink glamour microphone artwork
+- Navy and cobalt controls, neutral system surfaces and high-contrast camera traces
+- All iPhone icon sizes generated from the waveform mark in `docs/brand/RenderIcon.swift`. The previous master remains archived.
 
 Camera pitch, target-percentage, waveform, and dBFS overlays retain their high-contrast dark
 scrims. Transcript, chart, and control colors remain semantic and readable in light and dark mode.
@@ -34,5 +34,5 @@ break signing/OAuth continuity. These names are therefore implementation details
 - App Store Connect name, subtitle, screenshots, privacy copy, and store icon must be updated separately;
   those external records are not part of this repository.
 - No authentication or onboarding implementation currently exists in the repository. When real
-  Apple/Google/Facebook flows are added, their user-facing copy should use Femme Voicifier while
+  Apple/Google/Facebook flows are added, their user-facing copy should use Voicifier while
   retaining the registered bundle ID, OAuth client IDs, and redirect URIs.

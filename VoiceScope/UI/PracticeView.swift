@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import VoiceScopeCore
 
 struct PracticeView: View {
@@ -7,12 +8,17 @@ struct PracticeView: View {
     @State private var cameraFullScreen = false
     @State private var reviewSession: RecordingSession?
     @State private var fullScreenReviewSession: RecordingSession?
-    @State private var preRecordingReviewPresented = false
+    @Binding var preRecordingReviewPresented: Bool
+    @Binding var exercise: Exercise?
 
     var body: some View {
         ZStack {
-            GlamourBackdrop().ignoresSafeArea()
-            Button { preRecordingReviewPresented = true } label: {
+            Theme.background.ignoresSafeArea()
+            Button {
+                guard model.access.allowed else { model.access.showing = true; return }
+                exercise = nil
+                preRecordingReviewPresented = true
+            } label: {
                 HStack(spacing: 12) {
                     if model.isPreparing { ProgressView().tint(.white) }
                     else { Image(systemName: "video.fill") }
@@ -29,7 +35,7 @@ struct PracticeView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $preRecordingReviewPresented) {
-            PreRecordingReview(model: model) {
+            PreRecordingReview(model: model, exercise: exercise) {
                 preRecordingReviewPresented = false
                 Task { await openCamera() }
             }
@@ -64,7 +70,6 @@ struct PracticeView: View {
     }
 
     private func openCamera() async {
-        model.mode = .video
         await model.prepare()
         guard model.isReady else { return }
         cameraFullScreen = true
@@ -73,6 +78,7 @@ struct PracticeView: View {
 
 private struct PreRecordingReview: View {
     @Bindable var model: AppModel
+    let exercise: Exercise?
     let onContinue: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var reflection: ReflectionContext?
@@ -80,17 +86,43 @@ private struct PreRecordingReview: View {
     @State private var newGoal = ""
     @State private var minutes = 5
     @State private var isContinuing = false
+    @State private var initialized = false
+    @State private var reviewing: RecordingSession?
+    @State private var editingTarget = false
+    @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
+
+    private var pendingReviews: [RecordingSession] {
+        sessions.filter { $0.kind == .video && $0.recordingState == ProcessingState.complete.rawValue && $0.reviewCount < 3 }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                if let pending = pendingReviews.first {
+                    Section("Videos awaiting review · \(pendingReviews.count)") {
+                        Button { reviewing = pending } label: {
+                            Label("Review & add notes · \(pending.createdAt.formatted())", systemImage: "note.text")
+                        }
+                    }
+                }
+                Section("Recording") {
+                    Picker("Capture", selection: $model.mode) {
+                        Text("Front camera").tag(RecordingKind.video)
+                        Text("Audio only").tag(RecordingKind.audio)
+                    }.pickerStyle(.segmented)
+                }
+                Section("Pitch target") {
+                    Button("Edit \(Int(model.goal.minimumHz))–\(Int(model.goal.maximumHz)) Hz · \(Int((model.goal.consistencyGoal * 100).rounded()))%") {
+                        editingTarget = true
+                    }
+                }
                 Section("Recording length") {
                     Stepper("\(minutes) minute\(minutes == 1 ? "" : "s")", value: $minutes, in: 1...120)
                     HStack {
                         ForEach([5, 10, 15, 30, 60], id: \.self) { value in
                             Button("\(value)") { minutes = value }
                                 .buttonStyle(.bordered)
-                                .tint(minutes == value ? Theme.pink : Theme.muted)
+                                .tint(minutes == value ? Theme.accent : Theme.muted)
                         }
                     }
                     .accessibilityLabel("Recording length presets in minutes")
@@ -98,7 +130,7 @@ private struct PreRecordingReview: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Today's prompt") {
-                    Text(model.prompt)
+                    Text(model.isGeneratingTopic ? "Choosing a fresh topic…" : model.prompt)
                     HStack {
                         Text(model.promptSource).font(.caption).foregroundStyle(.secondary)
                         Spacer()
@@ -117,6 +149,7 @@ private struct PreRecordingReview: View {
                     }
                 }
                 Section("Goals for this recording") {
+                    if exercise != nil { Text("Exercise goals apply to this take only.").font(.caption) }
                     if goals.isEmpty { Text("No carried goals selected.").foregroundStyle(.secondary) }
                     ForEach(goals.indices, id: \.self) { index in
                         HStack {
@@ -134,7 +167,7 @@ private struct PreRecordingReview: View {
                     }
                 }
                 Section {
-                    Button("Open camera") {
+                    Button(model.mode == .video ? "Open camera" : "Open microphone") {
                         Task { await continueToCamera(reflection: reflection, goals: goals, saveGoals: true) }
                     }
                     .frame(maxWidth: .infinity)
@@ -149,15 +182,28 @@ private struct PreRecordingReview: View {
                 }
             }
             .navigationTitle("Before you record")
+            .navigationDestination(item: $reviewing) { video in
+                SessionDetailView(model: model, session: video)
+            }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .sheet(isPresented: $editingTarget) { GoalEditor(model: model) }
             .task {
-                minutes = Int(model.targetDuration / 60)
                 reflection = model.latestReflectionContext()
+                guard !initialized else { return }
+                minutes = exercise?.minutes ?? Int(model.targetDuration / 60)
                 goals = model.actionGoals
-                if model.promptSource == "Built-in starter topic" { await model.generatePracticeTopic() }
+                if let exercise {
+                    model.prompt = exercise.prompt
+                    model.promptSource = exercise.title
+                    model.promptEnabled = true
+                    if !goals.contains(exercise.cue) { goals.insert(exercise.cue, at: 0) }
+                } else {
+                    await model.generatePracticeTopic()
+                }
+                initialized = !Task.isCancelled
             }
         }
-        .tint(Theme.pink)
+        .tint(Theme.accent)
     }
 
     private func continueToCamera(reflection: ReflectionContext?, goals: [String], saveGoals: Bool) async {
@@ -166,8 +212,9 @@ private struct PreRecordingReview: View {
         defer { isContinuing = false }
         let durationChanged = minutes != Int(model.targetDuration / 60)
         model.setTargetDuration(minutes: minutes)
-        if durationChanged { await model.generatePracticeTopic() }
-        model.configureNextRecording(reflection: reflection, goals: goals, saveGoals: saveGoals)
+        if durationChanged && exercise == nil { await model.generatePracticeTopic() }
+        model.sessionExercise = exercise?.title
+        model.configureNextRecording(reflection: reflection, goals: goals, saveGoals: saveGoals && exercise == nil)
         onContinue()
     }
 }
@@ -185,13 +232,13 @@ private struct CameraRecordingSurface: View {
             if model.isReady && model.mode == .video {
                 CameraPreview(session: model.capture.session)
             } else {
-                LinearGradient(colors: [Color(red: 0.38, green: 0.25, blue: 0.36), Color(red: 0.12, green: 0.10, blue: 0.15)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Theme.navy
                 if model.mode == .audio {
                     WaveformBars(values: model.live?.waveform ?? [], tint: .white.opacity(0.36))
                         .padding(.horizontal, 42).accessibilityHidden(true)
                 } else if !model.isReady {
                     VStack(spacing: 12) {
-                        Image(systemName: "video").font(.system(size: 40, weight: .ultraLight)).foregroundStyle(Theme.pink)
+                        Image(systemName: "video").font(.system(size: 40, weight: .ultraLight)).foregroundStyle(Theme.trace)
                         Text(model.isPreparing ? "Opening the camera…" : "Camera unavailable — tap Retry camera")
                             .font(.subheadline).foregroundStyle(.white.opacity(0.72))
                     }
@@ -219,7 +266,7 @@ private struct CameraRecordingSurface: View {
     private var statusBar: some View {
         HStack {
             HStack(spacing: 7) {
-                Circle().fill(model.isRecording ? .red : Theme.pink).frame(width: 8, height: 8)
+                Circle().fill(model.isRecording ? .red : Theme.trace).frame(width: 8, height: 8)
                 Text(model.isRecording ? "RECORDING" : model.isReady ? "LIVE PREVIEW" : "SETUP")
             }
             Spacer()
@@ -264,8 +311,16 @@ private struct CameraRecordingSurface: View {
     }
 
     private var levelOverlay: some View {
-        VStack(spacing: 7) {
-            WaveformBars(values: model.live?.waveform ?? [], tint: Theme.pink).frame(height: 36)
+        let rhythm = DeliveryRhythm(model.live?.rollingSamples ?? [])
+        return VStack(spacing: 7) {
+            HStack {
+                Text("Rhythm · \(rhythm.burstsPerMinute.map(String.init) ?? "—") bursts/min")
+                Spacer()
+                if rhythm.quietSeconds >= 0.3 {
+                    Text("Quiet \(min(8, rhythm.quietSeconds), specifier: "%.1f")s")
+                }
+            }.font(.caption.monospacedDigit())
+            WaveformBars(values: model.live?.waveform ?? [], tint: Theme.trace).frame(height: 36)
             HStack {
                 Text(model.microphoneReadiness.shortLabel).font(.system(size: 9, weight: .semibold, design: .monospaced)).tracking(0.8)
                 Spacer()
@@ -309,6 +364,7 @@ private struct FullScreenCameraView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var topicExpanded = false
     @State private var showDuration = false
+    @State private var editingTarget = false
     @State private var automaticStopTask: Task<Void, Never>?
     let onReview: (RecordingSession) -> Void
 
@@ -339,6 +395,11 @@ private struct FullScreenCameraView: View {
                     }
                     .accessibilityLabel(metricsVisible ? "Hide metrics" : "Show metrics")
 
+                    if !model.isRecording {
+                        Button { editingTarget = true } label: {
+                            Image(systemName: "target").frame(width: 44, height: 44).background(.black.opacity(0.65), in: Circle())
+                        }.accessibilityLabel("Edit pitch target")
+                    }
                     Button { Task { await toggleRecording() } } label: {
                         HStack(spacing: 10) {
                             if model.isSaving || model.isPreparing { ProgressView().tint(.white) }
@@ -351,7 +412,7 @@ private struct FullScreenCameraView: View {
                             else { Capsule().fill(Theme.action) }
                         }
                     }
-                    .disabled(model.isPreparing || model.isSaving || (!model.isRecording && model.isReady && !model.microphoneReadiness.allowsRecording))
+                    .disabled(model.isPreparing || model.isSaving || (!model.isRecording && (model.isGeneratingTopic || (model.isReady && !model.microphoneReadiness.allowsRecording))))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.bottom, 10)
@@ -359,6 +420,7 @@ private struct FullScreenCameraView: View {
         }
         .statusBarHidden(true)
         .interactiveDismissDisabled(model.isRecording)
+        .sheet(isPresented: $editingTarget) { GoalEditor(model: model) }
         .sheet(isPresented: $showDuration) { DurationEditor(model: model) }
         .onDisappear {
             automaticStopTask?.cancel()
@@ -372,7 +434,7 @@ private struct FullScreenCameraView: View {
                 withAnimation(.easeInOut(duration: 0.2)) { topicExpanded.toggle() }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "sparkles").foregroundStyle(Theme.pink)
+                    Image(systemName: "text.bubble").foregroundStyle(Theme.trace)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(Int(model.targetDuration / 60))-MINUTE TOPIC")
                             .font(.system(size: 9, weight: .bold, design: .monospaced)).tracking(1)
@@ -395,9 +457,9 @@ private struct FullScreenCameraView: View {
                 HStack(spacing: 12) {
                     Button { Task { await model.generatePracticeTopic() } } label: {
                         if model.isGeneratingTopic {
-                            Label("Generating…", systemImage: "sparkles").symbolEffect(.pulse)
+                            Label("Generating…", systemImage: "text.bubble").symbolEffect(.pulse)
                         } else {
-                            Label("New AI topic", systemImage: "sparkles")
+                            Label("New AI topic", systemImage: "text.bubble")
                         }
                     }
                     .disabled(model.isGeneratingTopic || model.isRecording || model.isSaving)
@@ -409,7 +471,7 @@ private struct FullScreenCameraView: View {
                     Spacer()
                 }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.pink)
+                .foregroundStyle(Theme.trace)
 
                 Text(model.promptSource)
                     .font(.caption2).foregroundStyle(.white.opacity(0.62))
@@ -477,7 +539,7 @@ private struct DurationEditor: View {
                         ForEach([5, 10, 15, 30, 60], id: \.self) { value in
                             Button("\(value)") { minutes = value }
                                 .buttonStyle(.bordered)
-                                .tint(minutes == value ? Theme.pink : Theme.muted)
+                                .tint(minutes == value ? Theme.accent : Theme.muted)
                         }
                     }
                     .accessibilityLabel("Duration presets in minutes")
@@ -494,13 +556,13 @@ private struct DurationEditor: View {
                     Button("Save") {
                         model.setTargetDuration(minutes: minutes)
                         dismiss()
-                        Task { await model.generatePracticeTopic() }
+                        if model.sessionExercise == nil { Task { await model.generatePracticeTopic() } }
                     }
                 }
             }
         }
         .onAppear { minutes = Int(model.targetDuration / 60) }
-        .tint(Theme.pink)
+        .tint(Theme.accent)
     }
 }
 
@@ -540,7 +602,7 @@ private struct PitchAxisGraph: View {
             var plotContext = context
             plotContext.clip(to: Path(plot))
             let targetTop = y(goal.maximumHz), targetBottom = y(goal.minimumHz)
-            plotContext.fill(Path(CGRect(x: plot.minX, y: targetTop, width: plot.width, height: max(1, targetBottom - targetTop))), with: .color(Theme.pink.opacity(0.20)))
+            plotContext.fill(Path(CGRect(x: plot.minX, y: targetTop, width: plot.width, height: max(1, targetBottom - targetTop))), with: .color(Theme.trace.opacity(0.20)))
 
             var path = Path(), previous: PitchSample?, currentPoint: CGPoint?
             for sample in samples where sample.time >= plotScale.timeStart && sample.time <= plotScale.timeEnd {
@@ -551,7 +613,7 @@ private struct PitchAxisGraph: View {
                 else { path.move(to: point) }
                 previous = sample; currentPoint = point
             }
-            plotContext.stroke(path, with: .color(Theme.pink), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            plotContext.stroke(path, with: .color(Theme.trace), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
             if let currentPoint { plotContext.fill(Path(ellipseIn: CGRect(x: currentPoint.x - 3, y: currentPoint.y - 3, width: 6, height: 6)), with: .color(.white)) }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: plotScale)
@@ -602,7 +664,7 @@ private struct CarriedGoalsEditor: View {
                     }
                 }
             }
-        }.onAppear { goals = model.actionGoals }.tint(Theme.pink)
+        }.onAppear { goals = model.actionGoals }.tint(Theme.accent)
     }
     private func add() {
         let text = newGoal.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -649,6 +711,6 @@ struct GoalEditor: View {
             }
         }
         .onAppear { minimum = model.goal.minimumHz; maximum = model.goal.maximumHz; purpose = model.goal.purpose; consistencyGoal = model.goal.consistencyGoal }
-        .tint(Theme.pink)
+        .tint(Theme.accent)
     }
 }

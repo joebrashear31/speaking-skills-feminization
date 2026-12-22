@@ -5,6 +5,10 @@ import VoiceScopeCore
 struct SessionDetailView: View {
     let model: AppModel
     @Bindable var session: RecordingSession
+    var finishFlow: (() -> Void)? = nil
+    @State private var showGoals = false
+    @State private var showSummary = false
+    @State private var drafts = ["", "", ""]
     @State private var playback = PlaybackCoordinator()
     @State private var archive: PitchArchive?
     @State private var archiveError: String?
@@ -21,11 +25,12 @@ struct SessionDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if guided {
+                    if session.reviewCount < 3 { ReviewCheck(model: model, video: session) }
                     Text("GUIDED REVIEW · " + session.reviewLabel).font(.caption.bold())
-                    Picker("Review pass", selection: Binding(get: { pass }, set: { selectPass($0) })) {
+                    Picker("Review pass", selection: Binding(get: { pass }, set: { if $0 <= session.reviewCount { selectPass($0) } })) {
                         Text("1 · Silent").tag(0)
-                        Text("2 · Audio").tag(1)
-                        Text("3 · Both").tag(2)
+                        Text("2 · Audio").tag(1).disabled(session.reviewCount < 1)
+                        Text("3 · Both").tag(2).disabled(session.reviewCount < 2)
                     }.pickerStyle(.segmented)
                 }
                 if let error = playback.error {
@@ -61,15 +66,21 @@ struct SessionDetailView: View {
                     if guided { reviewFields }
                 }
                 if !guided || pass == 2 {
+                    Button("Choose next goals") { playback.player.pause(); showGoals = true }.buttonStyle(.borderedProminent)
                     nextStep
                 }
                 if let warning = session.recoverableError { Text(warning).font(.caption).foregroundStyle(.orange).scopeCard() }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("REFLECT & REVIEW").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(Theme.accent)
-                    Text("Your recording is saved. Capture what felt comfortable while it’s fresh.").font(.subheadline).foregroundStyle(.secondary)
                     TextField("Session title", text: $session.title).textFieldStyle(.roundedBorder)
-                    TextField("What felt comfortable? What would you try next?", text: $session.notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder)
+                    if !guided || !session.notes.isEmpty {
+                        DisclosureGroup("Session notes") {
+                            TextField("Notes", text: $session.notes, axis: .vertical).lineLimit(4...10)
+                        }
+                    }
+                    if let todos = session.reviewTodos, !todos.isEmpty {
+                        DisclosureGroup("Earlier to-dos") { Text(todos) }
+                    }
                     Picker("Comfort", selection: $session.comfortRating) {
                         Text("Not rated").tag(0)
                         ForEach(1...5, id: \.self) { Text("\($0) / 5").tag($0) }
@@ -200,6 +211,23 @@ struct SessionDetailView: View {
             }.padding(20)
         }
         .background(Theme.background).navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if finishFlow == nil {
+                Button("Recap") { playback.player.pause(); showSummary = true }
+            } else {
+                Button("Close") { finishFlow?() }
+            }
+        }
+        .fullScreenCover(isPresented: $showSummary) {
+            NavigationStack { ConversationSummary(model: model, session: session) { showSummary = false } }
+        }
+        .sheet(isPresented: $showGoals) {
+            ConversationGoals(model: model, session: session) {
+                showGoals = false
+                finishFlow?()
+            }
+        }
+        .sensoryFeedback(.success, trigger: session.reviewCount)
         .task {
             do {
                 let url = try model.repository.url(for: session.mediaPath)
@@ -209,7 +237,7 @@ struct SessionDetailView: View {
                 archive = try await model.repository.loadArchive(path: session.archivePath)
             } catch { archiveError = "Pitch data is unavailable: \(error.localizedDescription)" }
         }
-        .onDisappear { playback.close(); try? model.context.save() }
+        .onDisappear { if guided { appendDraft(pass) }; playback.close(); try? model.context.save() }
         .confirmationDialog("Retrying transcription will replace the current transcript, including your edits.", isPresented: $confirmTranscriptionRetry, titleVisibility: .visible) {
             Button("Replace transcript", role: .destructive) { Task { await model.process(session, retryCoaching: false) } }
         }
@@ -239,8 +267,9 @@ struct SessionDetailView: View {
                 Button("Replay \(timeLabel(time))") { playback.seek(time); playback.player.play() }
             }
             if let segment { Text(segment.text).font(.callout).foregroundStyle(.secondary) }
-            Button("Practice this moment") {
+            Button("Prepare a focused drill on Home") {
                 playback.player.pause()
+                finishFlow?()
                 model.retryExercise = Exercise(category: "Core skills", title: "Focused replay", minutes: 1,
                     prompt: segment?.text ?? session.promptText ?? session.exercise, cue: cue)
             }.buttonStyle(.borderedProminent)
@@ -248,6 +277,7 @@ struct SessionDetailView: View {
     }
 
     private func selectPass(_ index: Int) {
+        appendDraft(pass)
         playback.player.pause()
         playback.player.isMuted = index == 0
         playback.seek(0)
@@ -263,19 +293,29 @@ struct SessionDetailView: View {
             TextField("Pass \(index + 1) notes", text: Binding(
                 get: { session[keyPath: key] ?? "" },
                 set: { session[keyPath: key] = $0 }
-            ), axis: .vertical).lineLimit(2...6).textFieldStyle(.roundedBorder)
-            TextField("To-dos for next recording", text: Binding(
-                get: { session.reviewTodos ?? "" }, set: { session.reviewTodos = $0 }
-            ), axis: .vertical).lineLimit(1...5).textFieldStyle(.roundedBorder)
+            ), axis: .vertical).lineLimit(5...12).textFieldStyle(.roundedBorder)
+            Text("Observations").font(.headline)
+            ForEach(Array(session.observations[index].enumerated()), id: \.offset) { offset, item in
+                HStack {
+                    Text(item)
+                    Spacer()
+                    Button { session.observations[index].remove(at: offset) } label: { Image(systemName: "minus.circle") }.accessibilityLabel("Remove observation")
+                }
+            }
+            HStack {
+                TextField("Add an observation", text: $drafts[index], axis: .vertical)
+                Button("Add") { appendDraft(index) }.disabled(drafts[index].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
             if session.reviewCount < 3 {
                 if index == session.reviewCount {
                     Button(["Finish silent pass → Audio", "Finish audio pass → Both", "Mark reviewed"][index]) {
+                        appendDraft(index)
                         let previous = session.completedPasses
                         session.completedPasses = index + 1
                         do {
                             try model.context.save()
                             if index < 2 { selectPass(index + 1) }
-                            else { playback.player.pause() }
+                            else { playback.player.pause(); VideoAlert.cancel(session.id); session.reminderDate = nil; showGoals = true }
                         } catch {
                             session.completedPasses = previous
                             model.error = error.localizedDescription
@@ -286,6 +326,12 @@ struct SessionDetailView: View {
                 }
             }
         }.scopeCard()
+    }
+
+    private func appendDraft(_ index: Int) {
+        let item = drafts[index].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !item.isEmpty { session.observations[index].append(item) }
+        drafts[index] = ""
     }
 
     private func export(csv: Bool) {

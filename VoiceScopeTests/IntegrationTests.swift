@@ -175,6 +175,17 @@ final class AnalysisPipelineTests: XCTestCase {
 
 @MainActor
 final class ReflectionContextTests: XCTestCase {
+    func testOneConciseTopic() {
+        XCTAssertTrue(PracticeTopicService.isSingleQuestion("What did you learn today?"))
+        for bad in ["What happened? Why?", "Topic: How was your day?", "What happened and how did you react?", "What was the most important thing you ever learned during your first year at work?"] {
+            XCTAssertFalse(PracticeTopicService.isSingleQuestion(bad))
+        }
+        for prompt in Exercise.all.map(\.prompt) + PracticeTopicService.openers {
+            XCTAssertLessThanOrEqual(prompt.split(separator: " ").count, 12)
+            XCTAssertEqual(prompt.filter { ".?!".contains($0) }.count, 1)
+        }
+    }
+
     func testTopicsRotateAcrossRecentVideos() {
         var recent = [String]()
         for _ in 0..<100 {
@@ -194,13 +205,16 @@ final class ReflectionContextTests: XCTestCase {
         video.listeningNotes = "Slow down"
         video.combinedNotes = "Keep the gesture"
         video.reviewTodos = "Pause"
+        video.observations[0].append("Eyes forward")
+        video.observations[1].append("Brief pause")
         video.completedPasses = 2
         try container.mainContext.save()
         let context = ModelContext(container)
         let saved = try XCTUnwrap(context.fetch(FetchDescriptor<RecordingSession>()).first)
+        XCTAssertEqual(saved.observations, [["Eyes forward"], ["Brief pause"], []])
         XCTAssertEqual(saved.reviewCount, 2)
         let model = AppModel(context: context, repository: LocalSessionRepository(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        XCTAssertEqual(model.latestReflectionContext()?.notes, "Visual: Look up\nAudio: Slow down\nTogether: Keep the gesture\nTo do: Pause")
+        XCTAssertEqual(model.latestReflectionContext()?.notes, "Visual: Look up\nAudio: Slow down\nTogether: Keep the gesture\nTo do: Pause\nEyes forward\nBrief pause")
         saved.completedPasses = 3
         XCTAssertEqual(saved.reviewLabel, "Reviewed")
     }

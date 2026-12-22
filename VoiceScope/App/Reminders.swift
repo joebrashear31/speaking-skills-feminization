@@ -47,6 +47,12 @@ struct ReminderSync: ViewModifier {
             let pending = await center.pendingNotificationRequests()
             guard !Task.isCancelled else { return }
             center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix("vox.") })
+            if plan.vacation || plan.tone == "Silent" {
+                for session in sessions where session.reminderDate != nil {
+                    VideoAlert.cancel(session.id)
+                    session.reminderDate = nil
+                }
+            }
             guard plan.reminders, !plan.vacation, plan.tone != "Silent" else { return }
             let c = Calendar.current
             let now = Date()
@@ -99,6 +105,77 @@ enum ReminderCopy {
         case "Unhinged": return playful[missed >= 14 ? 4 : missed >= 10 ? 3 : missed >= 5 ? 2 : missed >= 3 ? 1 : 0]
         case "Professional": return "Your practice session is scheduled for now."
         default: return offset.isMultiple(of: 2) ? "Take a minute for your voice today." : "Ready for a quick practice?"
+        }
+    }
+}
+
+enum VideoAlert {
+    static func cancel(_ id: UUID) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+        center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
+    }
+
+    static func next(_ plan: Plan, now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard !plan.vacation, plan.tone != "Silent" else { return nil }
+        var hour = plan.minute / 60
+        var minute = plan.minute % 60
+        let quiet = plan.quietStart > plan.quietEnd ? hour >= plan.quietStart || hour < plan.quietEnd : hour >= plan.quietStart && hour < plan.quietEnd
+        if quiet { hour = plan.quietEnd; minute = 0 }
+        return calendar.nextDate(after: now, matching: DateComponents(hour: hour, minute: minute), matchingPolicy: .nextTime)
+    }
+}
+
+struct ReviewCheck: View {
+    let model: AppModel
+    let video: RecordingSession
+    @State private var busy = false
+    @State private var error: String?
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { tick in
+        let date = video.reminderDate.flatMap { $0 > tick.date ? $0 : nil }
+        Button {
+            busy = true
+            Task {
+                defer { busy = false }
+                let previous = video.reminderDate
+                do {
+                    if date != nil {
+                        video.reminderDate = nil
+                        try model.context.save()
+                        VideoAlert.cancel(video.id)
+                    } else {
+                        guard let when = VideoAlert.next(model.coach.plan) else {
+                            error = "Turn off vacation mode or Silent in Settings first."
+                            return
+                        }
+                        let center = UNUserNotificationCenter.current()
+                        guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                            error = "Allow Voicifier notifications in iPhone Settings."
+                            return
+                        }
+                        let content = UNMutableNotificationContent()
+                        content.title = "Voicifier"
+                        content.body = "Your video is ready for guided review."
+                        content.sound = .default
+                        let trigger = UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year,.month,.day,.hour,.minute], from: when), repeats: false)
+                        let id = video.id
+                        try await center.add(UNNotificationRequest(identifier: id.uuidString, content: content, trigger: trigger))
+                        guard video.modelContext != nil, video.reviewCount < 3 else { VideoAlert.cancel(id); return }
+                        video.reminderDate = when
+                        try model.context.save()
+                    }
+                } catch {
+                    if date == nil { VideoAlert.cancel(video.id) }
+                    video.reminderDate = previous
+                    self.error = error.localizedDescription
+                }
+            }
+        } label: {
+            Label(date.map { "Review reminder · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "Remind me to review", systemImage: date == nil ? "square" : "checkmark.square.fill")
+                .font(.subheadline).frame(minHeight: 44)
+        }.buttonStyle(.borderless).disabled(busy)
+        .alert("Review reminder", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
         }
     }
 }

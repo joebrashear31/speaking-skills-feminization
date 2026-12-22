@@ -167,7 +167,6 @@ final class Coach {
         let choices = Exercise.all.filter { $0.category == track }
         let base = choices.isEmpty ? Exercise.update : choices[(day - 1) % choices.count]
         let goal = plan.goals.isEmpty ? "Speak clearly" : plan.goals[(day - 1) % plan.goals.count]
-        let scene = plan.contexts.isEmpty ? "Everyday conversation" : plan.contexts[(day - 1) % plan.contexts.count]
         let cue: String
         switch goal {
         case "Lower pitch", "Raise pitch", "Steady pitch": cue = "Try your personal range gently. Stop if it feels uncomfortable."
@@ -176,8 +175,7 @@ final class Coach {
         case "Organize thoughts", "Concise explanations": cue = "State your point, give a reason and example, then restate the point."
         default: cue = base.cue
         }
-        let stages = ["Listen back for one pattern.", "Repeat your first line more deliberately.", "Change emphasis on a key word.", "Address a specific listener.", "Compare with your first take."]
         return Exercise(category: track, title: base.title, minutes: plan.minutes,
-                        prompt: "\(scene) · \(goal). \(base.prompt) \(stages[day == 30 ? 4 : min(3, (day - 1) / 7)])", cue: cue)
+                        prompt: base.prompt, cue: cue)
     }
 }

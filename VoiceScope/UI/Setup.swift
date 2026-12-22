@@ -4,6 +4,7 @@ import StoreKit
 struct Setup: View {
     let model: AppModel
     @Bindable var coach: Coach
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var page = 0
     @State private var restoring = false
     @State private var restoreStatus = ""
@@ -35,9 +36,9 @@ struct Setup: View {
                     switch page {
                     case 0:
                         Section {
-                            Vox(battery: 100).frame(maxWidth: .infinity)
-                            Text("Make every word count.").font(.title2.bold())
-                            Text("Build a private practice plan. Your recordings and personal goals stay on this iPhone.")
+                            DancingVox()
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
                             if coach.preview { Text("Testing onboarding · Changes will be discarded.").font(.caption) }
                             Button("Restore purchases") {
                                 Task {
@@ -53,7 +54,7 @@ struct Setup: View {
                             if !restoreStatus.isEmpty { Text(restoreStatus) }
                         }
                     case 1:
-                        Text("First selection is your primary goal.")
+                        Label("Pick your first goal to lead the way.", systemImage: "flag.fill").font(.headline)
                         choices(Plan.goals, $coach.plan.goals, limit: 3)
                     case 2:
                         choices(Plan.contexts, $coach.plan.contexts, limit: 10)
@@ -93,6 +94,9 @@ struct Setup: View {
                         Text(coach.recommendation(track: track).prompt)
                     }
                 }
+                .id(page)
+                .transition(reduced ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                .animation(reduced ? nil : .spring(duration: 0.36), value: page)
                 HStack {
                     if page > 0 { Button("Back") { page -= 1 } }
                     Spacer()
@@ -108,9 +112,12 @@ struct Setup: View {
                             }
                             page += 1
                         }
-                    }.buttonStyle(.borderedProminent).disabled(page == 1 && coach.plan.goals.isEmpty)
+                    }.buttonStyle(.borderedProminent).controlSize(.large).disabled(page == 1 && coach.plan.goals.isEmpty)
                 }.padding()
-            }.navigationTitle(titles[page]).navigationBarTitleDisplayMode(.inline)
+            }.animation(reduced ? nil : .spring(duration: 0.38), value: page)
+            .sensoryFeedback(.selection, trigger: page)
+            .sensoryFeedback(.selection, trigger: coach.plan.goals)
+            .navigationTitle(titles[page]).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(coach.plan.started == nil ? "Skip" : "Done") {
                 finish()
             } }
@@ -125,6 +132,41 @@ struct Setup: View {
             } label: {
                 Label(value, systemImage: list.wrappedValue.contains(value) ? "checkmark.circle.fill" : "circle")
             }.disabled(list.wrappedValue.count >= limit && !list.wrappedValue.contains(value))
+        }
+    }
+}
+
+private struct DancingVox: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var beat = false
+    @State private var cheers = 0
+    var body: some View {
+        VStack(spacing: 18) {
+            Button {
+                cheers += 1
+            } label: {
+                ZStack {
+                    Circle().fill(Theme.trace.opacity(0.13)).frame(width: 194, height: 194)
+                    ForEach(0..<2, id: \.self) { side in
+                        let left = side == 0
+                        Image(systemName: cheers.isMultiple(of: 2) ? "music.note" : "star.fill")
+                            .font(.title2).foregroundStyle(Theme.trace)
+                            .offset(x: left ? -101 : 101, y: reduced ? -35 : (beat == left ? -46 : 6))
+                    }
+                    Vox(battery: 100, accessory: cheers.isMultiple(of: 2) ? "Tie" : "Medal")
+                        .scaleEffect(1.42)
+                        .rotationEffect(.degrees(reduced ? 0 : (beat ? 12 : -12)))
+                        .offset(y: reduced ? 0 : (beat ? -10 : 8))
+                }.frame(maxWidth: .infinity).padding(.top, 14)
+            }.buttonStyle(.plain).accessibilityLabel("Dance with Vox").sensoryFeedback(.success, trigger: cheers)
+            Text(["Hey, I’m Vox!", "You’ve got rhythm!", "One more beat?"][cheers % 3])
+                .font(.largeTitle.bold()).multilineTextAlignment(.center)
+            Text("Tap me for a little dance. Then let’s find your speaking goals.")
+                .multilineTextAlignment(.center).foregroundStyle(Theme.trace)
+            Label("Your recordings stay on this iPhone", systemImage: "lock.fill").font(.footnote)
+        }.padding(20).foregroundStyle(.white).background(Theme.navy, in: RoundedRectangle(cornerRadius: 28))
+        .onAppear {
+            if !reduced { withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { beat = true } }
         }
     }
 }

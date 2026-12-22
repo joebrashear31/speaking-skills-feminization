@@ -10,28 +10,41 @@ struct Exercise: Identifiable {
     let cue: String
     var id: String { title }
 
-    static let update = Exercise(category: "Professional", title: "Leadership update", minutes: 5, prompt: "Recommend one decision. Explain the evidence, the trade-off and the next step.", cue: "Lead with the decision. Pause before the next step.")
+    static let update = Exercise(category: "Professional", title: "Leadership update", minutes: 5, prompt: "What decision should your team make next?", cue: "Lead with the decision. Pause before the next step.")
     static let all = [
-        Exercise(category: "Professional", title: "STAR interview", minutes: 3, prompt: "Describe a setback. Walk through the situation, task, action and result.", cue: "Situation → Task → Action → Result"),
-        Exercise(category: "Professional", title: "BLUF briefing", minutes: 2, prompt: "Propose a change to your team. Start with the decision, then give supporting facts.", cue: "Put the bottom line up front."),
-        Exercise(category: "Professional", title: "SCQA proposal", minutes: 3, prompt: "Describe a project that needs a new direction. Explain the situation, complication, question and answer.", cue: "Situation → Complication → Question → Answer"),
-        Exercise(category: "Core skills", title: "What changed?", minutes: 2, prompt: "Share a lesson from your week, why it matters and what comes next.", cue: "What → So what → Now what"),
-        Exercise(category: "Core skills", title: "PREP framework", minutes: 2, prompt: "Should teams shorten meetings? State your point, give a reason and example, then restate the point.", cue: "Point → Reason → Example → Point"),
+        Exercise(category: "Professional", title: "STAR interview", minutes: 3, prompt: "Describe a setback you overcame.", cue: "Situation → Task → Action → Result"),
+        Exercise(category: "Professional", title: "BLUF briefing", minutes: 2, prompt: "What change would you propose to your team?", cue: "Put the bottom line up front."),
+        Exercise(category: "Professional", title: "SCQA proposal", minutes: 3, prompt: "Describe a project that needs a new direction.", cue: "Situation → Complication → Question → Answer"),
+        Exercise(category: "Core skills", title: "What changed?", minutes: 2, prompt: "What did you learn this week?", cue: "What → So what → Now what"),
+        Exercise(category: "Core skills", title: "PREP framework", minutes: 2, prompt: "Should teams shorten meetings?", cue: "Point → Reason → Example → Point"),
         update,
-        Exercise(category: "Professional", title: "Interview story", minutes: 3, prompt: "Describe a difficult decision, what you did and what changed.", cue: "Give one concrete example of the outcome."),
+        Exercise(category: "Professional", title: "Interview story", minutes: 3, prompt: "Describe a difficult decision you made.", cue: "Give one concrete example of the outcome."),
         Exercise(category: "Professional", title: "Explain it simply", minutes: 1, prompt: "Explain a project to someone outside your field.", cue: "Use one analogy and finish in a minute."),
-        Exercise(category: "Core skills", title: "Deliberate pauses", minutes: 2, prompt: "Share three lessons from this week. Give an example for each.", cue: "Leave a beat between each lesson and its example."),
-        Exercise(category: "Core skills", title: "Fewer fillers", minutes: 2, prompt: "Walk through a habit you want to improve. What is your first step?", cue: "Take a quiet breath when choosing the next word."),
-        Exercise(category: "Core skills", title: "Vocal variety", minutes: 2, prompt: "Describe the same event twice, first as a news update and then as a surprise.", cue: "Change which words you emphasize on the second take."),
-        Exercise(category: "Social", title: "One-minute story", minutes: 1, prompt: "Tell a friend about a moment that made you light up.", cue: "Set the scene, describe the turning point and finish with how it felt."),
-        Exercise(category: "Voice Lab", title: "Pitch flexibility", minutes: 2, prompt: "Say a familiar sentence at a comfortable pitch. Repeat it with a gentle rise and fall.", cue: "Watch the contour and keep changes comfortable."),
-        Exercise(category: "Voice Lab", title: "Pitch consistency", minutes: 3, prompt: "Describe your morning in short phrases, resting between phrases.", cue: "Compare your voiced time in range with your personal target.")
+        Exercise(category: "Core skills", title: "Deliberate pauses", minutes: 2, prompt: "Share three lessons from this week.", cue: "Leave a beat between each lesson and its example."),
+        Exercise(category: "Core skills", title: "Fewer fillers", minutes: 2, prompt: "What habit are you working on?", cue: "Take a quiet breath when choosing the next word."),
+        Exercise(category: "Core skills", title: "Vocal variety", minutes: 2, prompt: "Tell the same story twice with different emotions.", cue: "Change which words you emphasize on the second take."),
+        Exercise(category: "Social", title: "One-minute story", minutes: 1, prompt: "What made you light up recently?", cue: "Set the scene, describe the turning point and finish with how it felt."),
+        Exercise(category: "Voice Lab", title: "Pitch flexibility", minutes: 2, prompt: "Repeat a familiar sentence with a gentle rise and fall.", cue: "Watch the contour and keep changes comfortable."),
+        Exercise(category: "Voice Lab", title: "Pitch consistency", minutes: 3, prompt: "Describe your morning in short phrases.", cue: "Compare your voiced time in range with your personal target.")
     ]
 }
 
 struct TodayView: View {
     let model: AppModel
-    let start: (Exercise?) -> Void
+    @Binding var selection: Exercise?
+    @State private var impromptu = false
+    @State private var editGoal = false
+    @State private var topic: PracticeTopicResult?
+    @State private var request = UUID()
+    @State private var previousTopic = ""
+    let start: (Exercise?, PracticeTopicResult) -> Void
+
+    private func shuffle() {
+        if let topic { previousTopic = topic.prompt }
+        topic = nil
+        request = UUID()
+        impromptu = true
+    }
     @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
     private var weeklyGoal: Int { model.coach.plan.days.count }
     @AppStorage("trainingTrack") private var track = "Professional"
@@ -39,32 +52,74 @@ struct TodayView: View {
     var body: some View {
         let saved = sessions.filter { $0.recordingState == ProcessingState.complete.rawValue }
         let week = saved.filter { Calendar.current.isDate($0.createdAt, equalTo: Date(), toGranularity: .weekOfYear) }
-        let next = model.coach.recommendation(track: track)
+        let next = selection ?? model.coach.recommendation(track: track)
+        let shown = impromptu ? topic : PracticeTopicResult(prompt: next.prompt, source: next.title)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text("Today").font(.largeTitle.bold())
+                    Text("Home").font(.largeTitle.bold())
                     Spacer()
-                    Picker("Focus", selection: $track) {
+                    Picker("Focus", selection: Binding(get: { track }, set: { track = $0; selection = nil; impromptu = false })) {
                         ForEach(TrainingLibrary.categories, id: \.self) { Text($0) }
                     }
                 }
                 HabitPanel(coach: model.coach, reviews: week.filter { $0.reviewCount == 3 }.count,
-                           pending: saved.filter { $0.kind == .video && $0.reviewCount < 3 }.count, start: start)
+                           pending: saved.filter { $0.kind == .video && $0.reviewCount < 3 }.count) { drill in
+                    impromptu = false
+                    selection = drill
+                }
                 VStack(alignment: .leading, spacing: 14) {
-                    Label("\(next.minutes) MIN  /  TODAY’S FOCUS", systemImage: "waveform")
-                        .font(.caption.monospaced().weight(.semibold)).foregroundStyle(Theme.trace)
-                    Text(next.title).font(.title.bold())
-                    Text(next.prompt).font(.callout).foregroundStyle(.white.opacity(0.88))
-                    Button { start(next) } label: {
+                    Text("CHOOSE A DRILL").font(.caption.bold()).foregroundStyle(Theme.trace)
+                    Menu {
+                        Button("Suggested drill") { selection = nil; impromptu = false }
+                        Button("Impromptu practice") { selection = nil; shuffle() }
+                        ForEach(TrainingLibrary.categories, id: \.self) { category in
+                            Section(category) {
+                                ForEach(Exercise.all.filter { $0.category == category }) { drill in
+                                    Button(drill.title) { selection = drill; impromptu = false; track = category }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(impromptu ? "Impromptu practice" : next.title).font(.title2.bold())
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                        }.contentShape(Rectangle())
+                    }.accessibilityHint("Choose a drill")
+                    if let shown {
+                        Text(shown.prompt).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ProgressView("Choosing a topic…").tint(.white)
+                    }
+                    if impromptu {
+                        HStack {
+                            Text(topic?.source ?? "").font(.caption)
+                            Spacer()
+                            Button("New topic") { shuffle() }.disabled(topic == nil)
+                        }.foregroundStyle(Theme.trace)
+                    }
+                    Divider().overlay(.white.opacity(0.35))
+                    Text("YOUR GOALS").font(.caption.bold()).foregroundStyle(Theme.trace)
+                    Text((model.coach.plan.goals + model.actionGoals + (impromptu ? ["Speak freely for a minute"] : [next.cue])).joined(separator: " · ")).font(.subheadline)
+                    Button { editGoal = true } label: {
+                        Label("\(Int(model.goal.minimumHz))–\(Int(model.goal.maximumHz)) Hz · \(Int((model.goal.consistencyGoal*100).rounded()))% in range", systemImage: "target")
+                    }.foregroundStyle(Theme.trace)
+                    Button { if let shown { start(impromptu ? nil : next, shown) } } label: {
                         Label("Start practice", systemImage: "arrow.right").font(.headline)
                             .frame(maxWidth: .infinity).padding(.vertical, 13)
                             .foregroundStyle(Theme.navy).background(.white, in: RoundedRectangle(cornerRadius: 12))
-                    }
+                    }.disabled(shown == nil)
                 }.foregroundStyle(.white).padding(21).background(Theme.navy, in: RoundedRectangle(cornerRadius: 20))
-                Button { start(nil) } label: {
-                    Label("Impromptu practice", systemImage: "shuffle").frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered).controlSize(.large)
+                if let pending = saved.first(where: { $0.kind == .video && $0.reviewCount < 3 }) {
+                    VStack(alignment: .leading) {
+                        NavigationLink { SessionDetailView(model: model, session: pending) } label: {
+                            Label("Resume review · \(pending.title)", systemImage: "play.circle.fill")
+                        }
+                        Text(pending.createdAt.formatted()).font(.caption).foregroundStyle(.secondary)
+                        ReviewCheck(model: model, video: pending)
+                    }.scopeCard()
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("This week").font(.headline)
@@ -98,44 +153,23 @@ struct TodayView: View {
                 }
             }.padding(20)
         }.background(Theme.background).navigationTitle("Voicifier").navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { SettingsView(model: model) } label: { Label("Settings", systemImage: "person.crop.circle") }
-            }
+        .task(id: impromptu ? request : nil) {
+            guard impromptu, topic == nil else { return }
+            let token = request
+            let previous = previousTopic.isEmpty ? model.prompt : previousTopic
+            let result = await model.practiceTopic(avoiding: previous)
+            guard !Task.isCancelled, impromptu, request == token else { return }
+            topic = result
         }
+        .onChange(of: saved.first?.id) { _, _ in
+            if impromptu { shuffle() }
+        }
+        .sheet(isPresented: $editGoal) { GoalEditor(model: model) }
     }
 }
 
-struct TrainingLibrary: View {
+enum TrainingLibrary {
     static let categories = ["Professional", "Core skills", "Social", "Voice Lab"]
-    let model: AppModel
-    let start: (Exercise?) -> Void
-    @State private var editGoal = false
-    var body: some View {
-        List {
-            ForEach(Self.categories, id: \.self) { category in
-                Section(category) {
-                    if category == "Voice Lab" {
-                        Text("Explore your voice, including gender-affirming practice, with your own comfortable targets. Stop if you feel discomfort.").font(.callout)
-                        Button("Edit pitch target · \(Int(model.goal.minimumHz))–\(Int(model.goal.maximumHz)) Hz") { editGoal = true }
-                    }
-                    ForEach(Exercise.all.filter { $0.category == category }) { exercise in
-                        Button { start(exercise) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(exercise.title).font(.headline).foregroundStyle(.primary)
-                                    Spacer()
-                                    Text("\(exercise.minutes) min").font(.caption).foregroundStyle(Theme.accent)
-                                }
-                                Text(exercise.cue).font(.subheadline).foregroundStyle(.secondary)
-                            }.padding(.vertical, 6)
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }.navigationTitle("Library")
-        .sheet(isPresented: $editGoal) { GoalEditor(model: model) }
-    }
 }
 
 // Counts separated energy peaks. This is a relative rhythm cue, not word recognition.

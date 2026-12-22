@@ -2,11 +2,13 @@
 
 Voicifier is a private iPhone communication coach for presentations, everyday conversations and personal voice practice. The shipping target is iOS 27+.
 
+See the [Voicifier testing guide](docs/TESTING_GUIDE.md) for a step-by-step iPhone checklist, developer simulations, and optional billing and recovery checks.
+
 ## Test without payment
 
 Run the VoiceScope scheme in Debug. Finish setup or tap Skip, then choose **Continue free for testing**. This persists locally without creating a transaction. Toggle **Free developer access** in Settings to test the locked state. Validation also defines DEBUG. Release and TestFlight builds ignore this preference.
 
-Open **Today → profile → Developer testing** in Debug or Validation. Replay onboarding with an unsaved plan and three seconds per calibration step. Preview simulated streaks, missed days and revival without altering the real dashboard. The test alert uses a separate identifier and fires after five seconds, so leave the app immediately. Notification permission and iOS Focus settings still apply.
+Open **Settings → Developer testing** in Debug or Validation. Replay onboarding with an unsaved plan and three seconds per calibration step. Preview simulated streaks, missed days and revival without altering the real dashboard. The test alert uses a separate identifier and fires after five seconds, so leave the app immediately. Notification permission and iOS Focus settings still apply.
 
 Subscription simulations affect recording access until reset or relaunch. Expired takes priority over free developer access and uses a simulated lock screen. Trial and Subscribed unlock capture without billing. Real recordings made during testing are still saved. Reset testing overrides cancels the pending test alert and restores normal access, preserving the separate free developer preference.
 
@@ -26,11 +28,10 @@ Calibration estimates pitch, relative levels and quiet intervals in memory. Tran
 
 ## Start here
 
-- **Today** lets you select a training track, start a suggested exercise or choose an impromptu topic. Use the profile button to change the weekly session goal.
-- **Practice** opens recording setup, including review reminders, personal pitch targets and a choice of camera or audio only.
-- **Progress** compares sessions over seven days, thirty days or all time. Open Recordings here or from Today.
-- **Library** includes professional, core and social exercises plus Voice Lab for personal and gender-affirming practice.
-- **Review** offers silent, listening and combined passes for video. Practice this moment starts a one-minute retake using the available transcript segment or the session prompt.
+- **Home** combines drill selection, goals and Start practice. Tap the drill title for impromptu practice or a structured exercise. Check Remind me to review for a one-time notification at the next preferred time outside quiet hours.
+- **Review** lists sessions and filters unfinished videos. After capture, Next moves from a local recap into silent, audio and combined review. Save observations per pass and select goals for the next conversation.
+- **Progress** compares sessions over seven days, thirty days or all time.
+- **Settings** manages goals, schedule, calibration and developer testing.
 
 The live rhythm estimate counts voiced energy rises over a rolling eight seconds. Quiet time uses a relative −50 dBFS threshold. Noise, gain and distance affect both. Words per minute and possible fillers depend on a saved transcript.
 
@@ -41,7 +42,7 @@ The live rhythm estimate counts voiced energy rises over a rolling eight seconds
 - Live YIN pitch detector plus waveform/dBFS and pitch overlays inside the camera preview,
   with a clear face area, hideable metrics, target band, personal consistency goal, and
   rolling time/Hz axes. Record/stop is pinned on screen.
-- Practice has a **Review & open camera** button for setup. Capture then fills
+- Home has a **Start practice** button for setup. Capture then fills
   the screen. A passive microphone-level gate replaces any separate mic-check step: recording
   stays disabled when the mic is disconnected or its input is outside the supported dBFS range.
 - SwiftData library, versioned pitch sidecars, relative paths, recovery states, notes,
@@ -71,11 +72,10 @@ without inferring gender or assigning a gender/quality score.
    `com.joebrashear.voicescope` bundle identifier unless you deliberately intend to create a different app identity.
 4. Connect an iPhone running iOS 27+, trust the Mac, and enable Developer Mode if prompted.
 5. Select that iPhone as the destination and press Run (`⌘R`).
-6. Select Practice and tap **Review & open camera**. Check any unfinished video reviews and read your latest
-   reflection and to-dos. Adjust your pitch range and consistency percentage here or use
-   the target button on the camera preview before recording.
-7. Each session gets a new opening question. The local topic picker avoids recent openings,
-   and Apple Intelligence adds follow-up questions when available. Tap the topic for another.
+6. On Home, tap the drill title. Choose a drill or Impromptu practice. The latter shows
+   one short question from Apple Intelligence or the offline list. Tap New topic to shuffle.
+7. Tap **Start practice**. Check your last reflection, adjust targets and set the duration.
+   The same topic appears in setup, on camera and in the saved session.
 8. Speak until the microphone is ready, tap Start recording, then Stop & review.
 9. Watch silently, listen with the picture hidden, then review both together. Scrub to skip
    ahead and write notes for each pass. Finish each pass to save progress. Recordings shows

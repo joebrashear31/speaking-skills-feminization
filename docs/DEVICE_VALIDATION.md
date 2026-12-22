@@ -12,9 +12,9 @@ Use a Release build for performance measurements.
 ## First run
 
 1. Install with the VoiceScope scheme using Xcode 27 and the iOS 27 SDK.
-2. Confirm Practice initially contains one Review & open camera entry button and no minimized preview.
-3. Tap the button, grant microphone and camera access, and confirm a mirrored full-screen preview.
-4. Confirm the collapsed topic card is readable over the preview. Expand it, generate a new topic,
+2. Choose Impromptu practice on Home, shuffle with New topic and note the single question.
+3. Tap Start practice, choose Open camera, grant microphone and camera access, and confirm a mirrored full-screen preview.
+4. Confirm the collapsed topic card is readable over the preview. Expand it, confirm the same question,
    and set 5, 30, and 120-minute targets. Confirm the chosen target persists after relaunch.
 5. Set a comfortable lower/upper target and personal consistency percentage in Settings.
 6. Speak, pause, and speak again. Confirm a current pitch only while accepted voiced

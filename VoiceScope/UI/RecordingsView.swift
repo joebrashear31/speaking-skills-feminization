@@ -5,14 +5,16 @@ import VoiceScopeCore
 struct RecordingsView: View {
     let model: AppModel
     @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
+    @State private var unfinished = false
     @State private var deleteCandidate: RecordingSession?
     var body: some View {
         Group {
             if sessions.isEmpty {
-                ContentUnavailableView("Your practice starts here", systemImage: "waveform.path", description: Text("Record a moment in Practice. Your voice, video, and pitch trace will be saved on this iPhone."))
+                ContentUnavailableView("Your practice starts here", systemImage: "waveform.path", description: Text("Start a session on Home. Your voice, video, and pitch trace will be saved on this iPhone."))
             } else {
                 List {
-                    ForEach(sessions) { session in
+                    Toggle("Unfinished videos only", isOn: $unfinished)
+                    ForEach(sessions.filter { !unfinished || ($0.kind == .video && $0.reviewCount < 3 && $0.recordingState == "complete") }) { session in
                         NavigationLink {
                             SessionDetailView(model: model, session: session)
                         } label: {
@@ -48,7 +50,7 @@ struct RecordingsView: View {
                 }.scrollContentBackground(.hidden)
             }
         }
-        .background(Theme.background).navigationTitle("Recordings")
+        .background(Theme.background).navigationTitle("Review")
         .confirmationDialog("Delete this session and all its files?", isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }), titleVisibility: .visible) {
             Button("Delete session", role: .destructive) { if let session = deleteCandidate { Task { await model.delete(session) } }; deleteCandidate = nil }
         }

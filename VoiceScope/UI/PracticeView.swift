@@ -8,32 +8,19 @@ struct PracticeView: View {
     @State private var cameraFullScreen = false
     @State private var reviewSession: RecordingSession?
     @State private var fullScreenReviewSession: RecordingSession?
-    @Binding var preRecordingReviewPresented: Bool
-    @Binding var exercise: Exercise?
+    @Binding var selection: Exercise?
+    @State private var preRecordingReviewPresented = false
+    @State private var exercise: Exercise?
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            Button {
-                guard model.access.allowed else { model.access.showing = true; return }
-                exercise = nil
-                preRecordingReviewPresented = true
-            } label: {
-                HStack(spacing: 12) {
-                    if model.isPreparing { ProgressView().tint(.white) }
-                    else { Image(systemName: "video.fill") }
-                    Text(model.isPreparing ? "Opening mic & camera…" : "Review & open camera")
-                        .fontWeight(.semibold)
-                }
-                .frame(maxWidth: 320).padding(.vertical, 18)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.white)
-            .background(Theme.action, in: Capsule())
-            .padding(24)
-            .disabled(model.isPreparing || model.isSaving)
+        TodayView(model: model, selection: $selection) { drill, shown in
+            guard model.access.allowed else { model.access.showing = true; return }
+            model.prompt = shown.prompt
+            model.promptSource = shown.source
+            model.promptEnabled = true
+            exercise = drill
+            preRecordingReviewPresented = true
         }
-        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $preRecordingReviewPresented) {
             PreRecordingReview(model: model, exercise: exercise) {
                 preRecordingReviewPresented = false
@@ -53,20 +40,14 @@ struct PracticeView: View {
                 cameraFullScreen = false
             }
         }
-        .navigationDestination(isPresented: reviewPresented) {
-            if let reviewSession { SessionDetailView(model: model, session: reviewSession) }
-        }
-    }
-
-    private var reviewPresented: Binding<Bool> {
-        Binding(
-            get: { reviewSession != nil },
-            set: { presented in
-                if !presented {
-                    reviewSession = nil
-                }
+        .fullScreenCover(item: $reviewSession) { saved in
+            NavigationStack {
+                ConversationSummary(model: model, session: saved) { reviewSession = nil }
             }
-        )
+        }
+        .onChange(of: model.retryExercise?.title) { _, value in
+            if value != nil { reviewSession = nil }
+        }
     }
 
     private func openCamera() async {
@@ -130,13 +111,8 @@ private struct PreRecordingReview: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Today's prompt") {
-                    Text(model.isGeneratingTopic ? "Choosing a fresh topic…" : model.prompt)
-                    HStack {
-                        Text(model.promptSource).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("New topic") { Task { await model.generatePracticeTopic() } }
-                            .disabled(model.isGeneratingTopic)
-                    }
+                    Text(model.prompt)
+                    Text(model.promptSource).font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Last reflection") {
                     if let reflection {
@@ -171,12 +147,12 @@ private struct PreRecordingReview: View {
                         Task { await continueToCamera(reflection: reflection, goals: goals, saveGoals: true) }
                     }
                     .frame(maxWidth: .infinity)
-                    .disabled(isContinuing || model.isGeneratingTopic)
+                    .disabled(isContinuing)
                     Button("Continue without carried context") {
                         Task { await continueToCamera(reflection: nil, goals: [], saveGoals: false) }
                     }
                     .frame(maxWidth: .infinity)
-                    .disabled(isContinuing || model.isGeneratingTopic)
+                    .disabled(isContinuing)
                 } footer: {
                     Text("Your choices are saved with this recording. Older sessions are never rewritten.")
                 }
@@ -192,14 +168,7 @@ private struct PreRecordingReview: View {
                 guard !initialized else { return }
                 minutes = exercise?.minutes ?? Int(model.targetDuration / 60)
                 goals = model.actionGoals
-                if let exercise {
-                    model.prompt = exercise.prompt
-                    model.promptSource = exercise.title
-                    model.promptEnabled = true
-                    if !goals.contains(exercise.cue) { goals.insert(exercise.cue, at: 0) }
-                } else {
-                    await model.generatePracticeTopic()
-                }
+                if let exercise, !goals.contains(exercise.cue) { goals.insert(exercise.cue, at: 0) }
                 initialized = !Task.isCancelled
             }
         }
@@ -210,9 +179,7 @@ private struct PreRecordingReview: View {
         guard !isContinuing else { return }
         isContinuing = true
         defer { isContinuing = false }
-        let durationChanged = minutes != Int(model.targetDuration / 60)
         model.setTargetDuration(minutes: minutes)
-        if durationChanged && exercise == nil { await model.generatePracticeTopic() }
         model.sessionExercise = exercise?.title
         model.configureNextRecording(reflection: reflection, goals: goals, saveGoals: saveGoals && exercise == nil)
         onContinue()
@@ -412,7 +379,7 @@ private struct FullScreenCameraView: View {
                             else { Capsule().fill(Theme.action) }
                         }
                     }
-                    .disabled(model.isPreparing || model.isSaving || (!model.isRecording && (model.isGeneratingTopic || (model.isReady && !model.microphoneReadiness.allowsRecording))))
+                    .disabled(model.isPreparing || model.isSaving || (!model.isRecording && model.isReady && !model.microphoneReadiness.allowsRecording))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.bottom, 10)
@@ -439,7 +406,7 @@ private struct FullScreenCameraView: View {
                         Text("\(Int(model.targetDuration / 60))-MINUTE TOPIC")
                             .font(.system(size: 9, weight: .bold, design: .monospaced)).tracking(1)
                         if !topicExpanded {
-                            Text(model.prompt).font(.caption).lineLimit(1)
+                            Text(model.prompt).font(.caption).lineLimit(3)
                         }
                     }
                     Spacer()
@@ -455,15 +422,6 @@ private struct FullScreenCameraView: View {
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button { Task { await model.generatePracticeTopic() } } label: {
-                        if model.isGeneratingTopic {
-                            Label("Generating…", systemImage: "text.bubble").symbolEffect(.pulse)
-                        } else {
-                            Label("New AI topic", systemImage: "text.bubble")
-                        }
-                    }
-                    .disabled(model.isGeneratingTopic || model.isRecording || model.isSaving)
-
                     Button { showDuration = true } label: {
                         Label("\(Int(model.targetDuration / 60)) min", systemImage: "timer")
                     }
@@ -556,7 +514,6 @@ private struct DurationEditor: View {
                     Button("Save") {
                         model.setTargetDuration(minutes: minutes)
                         dismiss()
-                        if model.sessionExercise == nil { Task { await model.generatePracticeTopic() } }
                     }
                 }
             }

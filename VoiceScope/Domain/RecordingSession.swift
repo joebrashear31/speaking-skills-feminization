@@ -36,6 +36,16 @@ final class RecordingSession {
     var combinedNotes: String?
     var reviewTodos: String?
     var completedPasses: Int?
+    var reminderDate: Date?
+    var observationData: Data?
+
+    var observations: [[String]] {
+        get {
+            guard let observationData, let rows = try? JSONDecoder().decode([[String]].self, from: observationData), rows.count == 3 else { return [[], [], []] }
+            return rows
+        }
+        set { observationData = try? JSONEncoder().encode(newValue) }
+    }
 
     var reviewCount: Int { min(3, max(0, completedPasses ?? 0)) }
     var reviewLabel: String {
@@ -53,6 +63,7 @@ final class RecordingSession {
                 lines.append("\(label): \(value)")
             }
         }
+        lines += observations.flatMap { $0 }
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 

@@ -59,7 +59,6 @@ final class AppModel {
     var promptEnabled = true
     var prompt = ""
     var promptSource = ""
-    var isGeneratingTopic = false
     var selectedFocus: String {
         didSet { UserDefaults.standard.set(selectedFocus, forKey: "practiceFocus") }
     }
@@ -137,20 +136,12 @@ final class AppModel {
         return usableMicrophoneFrames >= 5 ? .ready : .waitingForSignal
     }
 
-    func generatePracticeTopic() async {
-        guard !isGeneratingTopic, !isRecording else { return }
-        isGeneratingTopic = true
-        defer { isGeneratingTopic = false }
+    func practiceTopic(avoiding previous: String) async -> PracticeTopicResult {
         var query = FetchDescriptor<RecordingSession>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         query.fetchLimit = 12
         var recent = (try? context.fetch(query).compactMap(\.promptText)) ?? []
-        if !prompt.isEmpty { recent.insert(prompt, at: 0) }
-        let result = await topics.generate(focus: selectedFocus, durationMinutes: Int(targetDuration / 60), recent: recent)
-        guard !isRecording, !Task.isCancelled else { return }
-        prompt = result.prompt
-        promptSource = result.source
-        UserDefaults.standard.set(prompt, forKey: "lastPrompt")
-        promptEnabled = true
+        if !previous.isEmpty { recent.insert(previous, at: 0) }
+        return await topics.generate(focus: selectedFocus, recent: recent)
     }
 
     func setTargetDuration(minutes: Int) {
@@ -320,6 +311,7 @@ final class AppModel {
         guard record.id != activeSession?.id, !processing.contains(record.id) else { error = "This session is still processing. Try again after it finishes."; return }
         do {
             try await repository.delete(sessionID: record.id)
+            VideoAlert.cancel(record.id)
             context.delete(record); try context.save()
         } catch { self.error = error.localizedDescription }
     }
@@ -358,7 +350,9 @@ final class AppModel {
     func deleteAll() async {
         guard !isRecording, !isSaving, processing.isEmpty else { error = "Wait until recording and processing finish before deleting all data."; return }
         do {
+            let videos = try context.fetch(FetchDescriptor<RecordingSession>()).map(\.id)
             try await repository.deleteAll()
+            videos.forEach(VideoAlert.cancel)
             try context.delete(model: RecordingSession.self); try context.save()
             coach.clearHistory()
             orphanFiles = []; storageBytes = 0

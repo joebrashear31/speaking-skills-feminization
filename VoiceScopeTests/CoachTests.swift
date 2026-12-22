@@ -3,6 +3,20 @@ import XCTest
 
 final class CoachTests: XCTestCase {
     let c = Calendar(identifier: .gregorian)
+    func testReviewReminderRespectsQuietHours() throws {
+        var plan = Plan()
+        plan.minute = 22 * 60
+        let now = try XCTUnwrap(c.date(from: DateComponents(year: 2026, month: 3, day: 1, hour: 10)))
+        let next = try XCTUnwrap(VideoAlert.next(plan, now: now, calendar: c))
+        XCTAssertEqual(c.component(.hour, from: next), 8)
+        XCTAssertEqual(c.component(.day, from: next), 2)
+        plan.vacation = true
+        XCTAssertNil(VideoAlert.next(plan, now: now, calendar: c))
+        plan.vacation = false
+        plan.tone = "Silent"
+        XCTAssertNil(VideoAlert.next(plan, now: now, calendar: c))
+    }
+
     func testRestAndFreezes() {
         var p = Plan()
         let friday = c.date(from: DateComponents(year: 2026, month: 1, day: 2))!

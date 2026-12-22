@@ -73,20 +73,21 @@ actor PracticeTopicService {
         return options.randomElement() ?? openers[0]
     }
 
-    func generate(focus: String, durationMinutes: Int, recent: [String]) async -> PracticeTopicResult {
-        let opener = Self.nextOpener(avoiding: recent)
+    static func isSingleQuestion(_ value: String) -> Bool {
+        let words = value.lowercased().split(whereSeparator: \.isWhitespace)
+        return (3...12).contains(words.count) && value.count <= 90 && value.last == "?"
+            && value.dropLast().rangeOfCharacter(from: CharacterSet(charactersIn: "?!.,:;•&").union(.newlines)) == nil
+            && !words.contains("and") && !words.contains("or")
+    }
+
+    func generate(focus: String, recent: [String]) async -> PracticeTopicResult {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *),
-           let prompt = try? await FoundationTopicProvider.generate(focus: focus, durationMinutes: durationMinutes, opener: opener, recent: recent),
-           !recent.contains(where: { $0.hasSuffix(prompt) }) {
-            return PracticeTopicResult(prompt: opener + " " + prompt, source: "Apple Intelligence · on device")
+           let prompt = try? await FoundationTopicProvider.generate(focus: focus, recent: recent),
+           !recent.contains(where: { $0.localizedCaseInsensitiveContains(prompt) }) {
+            return PracticeTopicResult(prompt: prompt, source: "Apple Intelligence · on device")
         }
         #endif
-        let angles = [
-            "Set the scene. What happened next? How did you feel afterward?",
-            "What detail stands out? Why does it matter to you? What might happen next?",
-            "Tell it as if a friend were there. What would they notice? What would you want them to remember?"
-        ]
-        return PracticeTopicResult(prompt: opener + " " + (angles.randomElement() ?? angles[0]), source: "Built-in offline topic")
+        return PracticeTopicResult(prompt: Self.nextOpener(avoiding: recent), source: "Built-in offline topic")
     }
 }
